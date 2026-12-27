@@ -56,28 +56,6 @@ enum class AppStyle(
         "Carnet de famille", "Papier crème et écriture manuscrite", ListLayout.CARDS, 6.dp, Caveat, Lora, 38,
         light(0xFFA63D22, 0xFFFBF3E2, 0xFFFFFBF1, 0xFFF0E2C6, 0xFF3B2A20, 0xFF735C4A, 0xFFDCC9A6),
     ),
-    MARCHE(
-        "Marché", "Vert potager, grandes vignettes", ListLayout.GRID, 18.dp, Nunito, Nunito, 30,
-        light(0xFF2F6B3A, 0xFFF3F7EC, 0xFFFFFFFF, 0xFFDDEBCF, 0xFF1D2B1C, 0xFF52634F, 0xFFC6D6B9),
-    ),
-    BISTROT(
-        "Bistrot", "Ardoise sombre et doré", ListLayout.CARDS, 2.dp, Playfair, Lora, 30,
-        darkColorScheme(
-            primary = Color(0xFFE3B75F), onPrimary = Color(0xFF2A1F08),
-            background = Color(0xFF1B1E1F), onBackground = Color(0xFFF1ECE0),
-            surface = Color(0xFF1B1E1F), onSurface = Color(0xFFF1ECE0),
-            surfaceContainer = Color(0xFF272B2C), surfaceContainerHigh = Color(0xFF303536),
-            surfaceContainerLow = Color(0xFF222627), surfaceContainerHighest = Color(0xFF383E3F),
-            surfaceVariant = Color(0xFF383E3F), onSurfaceVariant = Color(0xFFBDB8AB),
-            secondaryContainer = Color(0xFF4A3E22), onSecondaryContainer = Color(0xFFF6DFAE),
-            outline = Color(0xFF7D7A70), outlineVariant = Color(0xFF454A4A),
-        ),
-        dark = true,
-    ),
-    EPURE(
-        "Épuré", "Noir sur blanc, liste compacte", ListLayout.LINES, 10.dp, FontFamily.SansSerif, FontFamily.SansSerif, 28,
-        light(0xFF111111, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFEDEDED, 0xFF111111, 0xFF666666, 0xFFE2E2E2),
-    ),
     GOURMANDISE(
         "Gourmandise", "Framboise et rondeurs", ListLayout.GRID, 28.dp, Baloo, Nunito, 32,
         light(0xFFB3265E, 0xFFFFF0F3, 0xFFFFFFFF, 0xFFFFD6E0, 0xFF43142A, 0xFF85536A, 0xFFF3BFCE),

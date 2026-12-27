@@ -90,8 +90,8 @@ class ScreenTest {
         show(settings = true)
         rule.onNodeWithText("Rechercher une mise à jour").assertIsDisplayed()
         shot("reglages")
-        rule.onNodeWithText("Bistrot").performScrollTo().performClick()
-        assertEquals(AppStyle.BISTROT, AppModel(app).style)
+        rule.onNodeWithText("Ardoise craie").performScrollTo().performClick()
+        assertEquals(AppStyle.CRAIE, AppModel(app).style)
     }
 
     @Test fun photo_avec_gemini() {
@@ -150,9 +150,9 @@ class ScreenTest {
         rule.onNodeWithContentDescription("Afficher en grille").performClick()
         shot("carnet-grille")
         assertEquals(ListLayout.GRID, AppModel(app).layout)
-        model.changeStyle(AppStyle.MARCHE)
+        model.changeStyle(AppStyle.KRAFT)
         rule.onNodeWithContentDescription("Afficher en liste").performClick()
-        shot("marche-liste")
+        shot("kraft-liste")
         assertEquals(ListLayout.CARDS, AppModel(app).layout)
     }
 
