@@ -11,6 +11,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import coil3.ImageLoader
+import coil3.decode.BitmapFactoryDecoder
+import coil3.request.allowHardware
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -53,7 +55,8 @@ class ScreenTest {
             library.writeText(a.toString())
         }
         app.getSharedPreferences("recettes", 0).edit().putString("folders", "dossier").commit()
-        SingletonImageLoader.setUnsafe(ImageLoader.Builder(app).coroutineContext(Dispatchers.Unconfined).build())
+        SingletonImageLoader.setUnsafe(ImageLoader.Builder(app).coroutineContext(Dispatchers.Unconfined)
+            .allowHardware(false).components { add(BitmapFactoryDecoder.Factory()) }.build()) // ImageDecoder n'existe pas hors Android
         model = AppModel(app)
     }
 
@@ -69,7 +72,8 @@ class ScreenTest {
 
     @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
     private fun shot(name: String) {
-        rule.waitForIdle()
+        // Laisse les vignettes réelles se décoder.
+        repeat(if (demo != null) 15 else 1) { rule.waitForIdle(); org.robolectric.shadows.ShadowLooper.idleMainLooper(); if (demo != null) Thread.sleep(100) }
         rule.onRoot().captureRoboImage("build/shots/$name.png", RoborazziOptions(taskType = RoborazziTaskType.Record))
     }
 
@@ -97,6 +101,23 @@ class ScreenTest {
         val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
         assertEquals(geminiPrompt(r), clip.getItemAt(0).text)
         assertEquals("gemini.google.com", org.robolectric.Shadows.shadowOf(app).nextStartedActivity.data?.host)
+    }
+
+    @Test fun zoom_sur_une_photo() {
+        val file = File(app.filesDir, "files/z-1").apply { parentFile!!.mkdirs() }
+        val bitmap = android.graphics.Bitmap.createBitmap(600, 800, android.graphics.Bitmap.Config.ARGB_8888)
+        file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 80, it) }
+        rule.setContent { AppTheme(model.style) { ViewerScreen(model, Recipe("z", "Essai", "Plats", "Plats", "image/png", 1)) } }
+        fun size() = rule.onNodeWithContentDescription("Essai").fetchSemanticsNode().size
+        rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Essai").fetchSemanticsNodes().any { it.size.height > 0 } }
+        val initial = size().width
+        rule.onNodeWithContentDescription("Essai").performTouchInput { doubleClick() }
+        rule.waitUntil(5_000) { size().width > initial * 2 }
+        rule.onRoot().performTouchInput {
+            val far = androidx.compose.ui.geometry.Offset(width * 0.4f, 0f)
+            pinch(center - far, center - far / 8f, center + far, center + far / 8f)
+        }
+        rule.waitUntil(5_000) { size().width == initial }
     }
 
     @Test fun recherche_favoris_et_ouverture() {

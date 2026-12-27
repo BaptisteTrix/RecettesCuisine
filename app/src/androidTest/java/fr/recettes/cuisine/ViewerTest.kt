@@ -40,7 +40,8 @@ class ViewerTest {
         rule.onNodeWithContentDescription(description).performTouchInput { doubleClick() }
         rule.waitUntil(5_000) { widthOf(description) > initial * 2 }
         rule.onRoot().performTouchInput {
-            pinch(center - Offset(300f, 0f), center - Offset(50f, 0f), center + Offset(300f, 0f), center + Offset(50f, 0f))
+            val far = Offset(width * 0.4f, 0f)
+            pinch(center - far, center - far / 8f, center + far, center + far / 8f)
         }
         rule.waitUntil(5_000) { widthOf(description) == initial }
     }
