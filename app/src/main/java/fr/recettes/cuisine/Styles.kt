@@ -27,20 +27,18 @@ private val Playfair = FontFamily(Font(R.font.playfair_bold, FontWeight.Bold))
 private val Baloo = FontFamily(Font(R.font.baloo_bold, FontWeight.Bold))
 private val Fraunces = FontFamily(Font(R.font.fraunces_bold, FontWeight.Bold))
 private val Cormorant = FontFamily(Font(R.font.cormorant_bold, FontWeight.Bold))
-private val Grotesk = FontFamily(Font(R.font.grotesk_bold, FontWeight.Bold))
-private val DmSerif = FontFamily(Font(R.font.dmserif, FontWeight.Bold))
-private val LoraTitle = FontFamily(Font(R.font.lora_bold, FontWeight.Bold))
-private val Bricolage = FontFamily(Font(R.font.bricolage_bold, FontWeight.Bold))
-private val Merriweather = FontFamily(Font(R.font.merriweather_bold, FontWeight.Bold))
-private val EbGaramond = FontFamily(Font(R.font.ebgaramond_bold, FontWeight.Bold))
-private val Jakarta = FontFamily(Font(R.font.jakarta), Font(R.font.jakarta_bold, FontWeight.SemiBold))
-private val SourceSans = FontFamily(Font(R.font.source), Font(R.font.source_bold, FontWeight.SemiBold))
 private val Plex = FontFamily(Font(R.font.plex), Font(R.font.plex_bold, FontWeight.SemiBold))
 private val WorkSans = FontFamily(Font(R.font.work), Font(R.font.work_bold, FontWeight.SemiBold))
-private val Karla = FontFamily(Font(R.font.karla), Font(R.font.karla_bold, FontWeight.SemiBold))
-private val DmSans = FontFamily(Font(R.font.dmsans), Font(R.font.dmsans_bold, FontWeight.SemiBold))
-private val OpenSans = FontFamily(Font(R.font.opensans), Font(R.font.opensans_bold, FontWeight.SemiBold))
-private val Lato = FontFamily(Font(R.font.lato), Font(R.font.lato_bold, FontWeight.SemiBold))
+private val Architects = FontFamily(Font(R.font.architects, FontWeight.Bold))
+private val Satisfy = FontFamily(Font(R.font.satisfy, FontWeight.Bold))
+private val Courgette = FontFamily(Font(R.font.courgette, FontWeight.Bold))
+private val GreatVibes = FontFamily(Font(R.font.greatvibes, FontWeight.Bold))
+private val Cinzel = FontFamily(Font(R.font.cinzel_bold, FontWeight.Bold))
+private val IndieFlower = FontFamily(Font(R.font.indieflower, FontWeight.Bold))
+private val PtSerif = FontFamily(Font(R.font.ptserif), Font(R.font.ptserif_bold, FontWeight.SemiBold))
+private val Baskerville = FontFamily(Font(R.font.baskerville), Font(R.font.baskerville_bold, FontWeight.SemiBold))
+private val Spectral = FontFamily(Font(R.font.spectral), Font(R.font.spectral_bold, FontWeight.SemiBold))
+private val SourceSerif = FontFamily(Font(R.font.sourceserif), Font(R.font.sourceserif_bold, FontWeight.SemiBold))
 
 /** Les styles proposés : couleurs, écriture, formes et présentation de la liste. */
 enum class AppStyle(
@@ -84,43 +82,44 @@ enum class AppStyle(
         "Gourmandise", "Framboise et rondeurs", ListLayout.GRID, 28.dp, Baloo, Nunito, 32,
         light(0xFFB3265E, 0xFFFFF0F3, 0xFFFFFFFF, 0xFFFFD6E0, 0xFF43142A, 0xFF85536A, 0xFFF3BFCE),
     ),
-    FAIENCE(
-        "Faïence bleue", "Céramique méditerranéenne claire et ensoleillée", ListLayout.GRID, 16.dp, Fraunces, Jakarta, 28,
-        light(0xFF155E75, 0xFFF4F8FA, 0xFFFFFFFF, 0xFFE0F2FE, 0xFF0F172A, 0xFF334155, 0xFFBAE6FD),
+    KRAFT(
+        "Papier kraft", "Carton brun et fiches rustiques", ListLayout.GRID, 2.dp, Architects, Lora, 28,
+        light(0xFF8A3B12, 0xFFDEC9A8, 0xFFEAD8BC, 0xFFD1B992, 0xFF2C1E14, 0xFF5C4330, 0xFFB0936A),
     ),
-    SAFRAN(
-        "Épices safran", "Chaleur orientale et fiches détaillées", ListLayout.CARDS, 24.dp, Cormorant, SourceSans, 34,
-        light(0xFF9A3412, 0xFFFFFBEB, 0xFFFEF3C7, 0xFFFDE68A, 0xFF1C1917, 0xFF44403C, 0xFFD97706),
+    POSTALE(
+        "Carte postale", "Timbres sépia et souvenirs de voyage", ListLayout.GRID, 10.dp, Satisfy, PtSerif, 34,
+        light(0xFF8C2D2D, 0xFFF5ECD8, 0xFFFBF5E8, 0xFFE7D9BC, 0xFF2D211D, 0xFF614A43, 0xFFCDB896),
     ),
-    FONDERIE(
-        "Fonderie brute", "Métal sombre et grilles techniques", ListLayout.GRID, 0.dp, Grotesk, Plex, 28,
-        night(0xFF67E8F9, 0xFF141619, 0xFF1E2227, 0xFF1A2E35, 0xFFF1F5F9, 0xFFCBD5E1, 0xFF475569),
+    TORCHON(
+        "Torchon brodé", "Lin naturel et fil rouge passé", ListLayout.CARDS, 12.dp, Courgette, Baskerville, 31,
+        light(0xFF9E2A2B, 0xFFF3ECE0, 0xFFFAF5EC, 0xFFE5D8C5, 0xFF2B221E, 0xFF5C4D46, 0xFFC9B79F),
+    ),
+    ALMANACH(
+        "Almanach rural", "Pages jaunies et gravures champêtres", ListLayout.LINES, 0.dp, Cormorant, WorkSans, 35,
+        light(0xFF6B4E16, 0xFFEFE4C8, 0xFFF8F0DA, 0xFFDFCFA8, 0xFF2B2315, 0xFF5C4D34, 0xFFBFA97E),
+    ),
+    LAVANDE(
+        "Cahier lavande", "Feuilles poudrées et calligraphie douce", ListLayout.GRID, 14.dp, GreatVibes, Spectral, 40,
+        light(0xFF5A3E6E, 0xFFF5F0EC, 0xFFFBF8F5, 0xFFE5DDD7, 0xFF29222E, 0xFF584C61, 0xFFC8BCC4),
+    ),
+    CUIR(
+        "Reliure cuir fauve", "Cuir brun chaud et dorure usée", ListLayout.CARDS, 6.dp, Fraunces, Lora, 29,
+        night(0xFFE5A95C, 0xFF241710, 0xFF322118, 0xFF452E22, 0xFFF6ECE0, 0xFFD6C3AE, 0xFF694A38),
         dark = true,
     ),
-    PASTEL(
-        "Pâtisserie pastel", "Douceur sucrée et cartes arrondies", ListLayout.GRID, 28.dp, DmSerif, Nunito, 31,
-        light(0xFF6D28D9, 0xFFFAF5FF, 0xFFF3E8FF, 0xFFE9D5FF, 0xFF1E1B4B, 0xFF4C1D95, 0xFFC4B5FD),
-    ),
-    CACAO(
-        "Cacao fumé", "Chocolat noir et menus compacts", ListLayout.LINES, 12.dp, Playfair, WorkSans, 30,
-        night(0xFFFDBA74, 0xFF19110E, 0xFF261A15, 0xFF38241C, 0xFFFDF8F6, 0xFFE7D5CD, 0xFF5C4033),
+    VIN(
+        "Cave à vin", "Bordeaux profond et étiquettes anciennes", ListLayout.GRID, 8.dp, Playfair, SourceSerif, 30,
+        night(0xFFE89B90, 0xFF240F15, 0xFF33161E, 0xFF47202B, 0xFFF7ECEE, 0xFFDEC4CA, 0xFF6E3745),
         dark = true,
     ),
-    BIO(
-        "Marché bio", "Kraft naturel et lecture fluide", ListLayout.CARDS, 8.dp, LoraTitle, Karla, 29,
-        light(0xFF166534, 0xFFF5F2EB, 0xFFEAE4D7, 0xFFDCFCE7, 0xFF1A2E22, 0xFF374151, 0xFFA8A29E),
+    GRIMOIRE(
+        "Grimoire nocturne", "Bleu nuit d'encre et reflets chauds", ListLayout.LINES, 4.dp, Cinzel, Plex, 26,
+        night(0xFFE3C27D, 0xFF121B29, 0xFF1A273B, 0xFF263852, 0xFFF1F0EA, 0xFFCBD2DC, 0xFF3E5678),
+        dark = true,
     ),
-    AGRUMES(
-        "Agrumes pop", "Énergie citronnée et contrastes francs", ListLayout.LINES, 20.dp, Bricolage, DmSans, 30,
-        light(0xFF1D4ED8, 0xFFFEFCE8, 0xFFFEF9C3, 0xFFDBEAFE, 0xFF111827, 0xFF374151, 0xFFCA8A04),
-    ),
-    NORDIQUE(
-        "Nordique givré", "Glace minimaliste et aération scandinave", ListLayout.GRID, 6.dp, Merriweather, OpenSans, 27,
-        light(0xFF0F4C81, 0xFFF8FAFC, 0xFFEDF2F7, 0xFFE2E8F0, 0xFF0F172A, 0xFF334155, 0xFFCBD5E1),
-    ),
-    CAVE(
-        "Cave bordeaux", "Vin profond et accords chaleureux", ListLayout.CARDS, 18.dp, EbGaramond, Lato, 32,
-        night(0xFFFCA5A5, 0xFF1E0B10, 0xFF2D1219, 0xFF451924, 0xFFFFF1F2, 0xFFE2C2C9, 0xFF7F1D1D),
+    CRAIE(
+        "Ardoise craie", "Tableau d'auberge et croquis blancs", ListLayout.GRID, 2.dp, IndieFlower, Nunito, 32,
+        night(0xFFF2D08A, 0xFF23211F, 0xFF302D2A, 0xFF423E3A, 0xFFF5F0E6, 0xFFD4CCC0, 0xFF5E5851),
         dark = true,
     ),
 }
