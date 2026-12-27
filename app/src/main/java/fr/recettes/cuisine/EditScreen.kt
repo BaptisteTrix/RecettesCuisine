@@ -1,6 +1,5 @@
 package fr.recettes.cuisine
 
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -15,34 +14,26 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
-import androidx.core.net.toUri
 import coil3.compose.AsyncImage
-import java.io.File
 
 /** Formulaire d'ajout ou de modification d'une recette. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EditScreen(model: AppModel, draft: LocalRecipe) {
-    val context = LocalContext.current
     var confirm by remember { mutableStateOf(false) }
     val leave = { if (model.draftChanged) confirm = true else model.discardDraft() }
     BackHandler { leave() }
 
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { model.addDraftPhotos(it) }
-    // Conservé si Android ferme l'application pendant la prise de vue.
-    var shot by rememberSaveable { mutableStateOf<String?>(null) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        shot?.let { if (ok) model.addDraftPhotos(listOf(it.toUri())) }
-    }
+    val camera = rememberCamera(model) { model.addDraftPhotos(listOf(it)) }
+    var dishPhoto by remember { mutableStateOf(false) }
+    if (dishPhoto) PhotoDialog(model, draft.asRecipe()) { dishPhoto = false }
 
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
@@ -58,7 +49,7 @@ fun EditScreen(model: AppModel, draft: LocalRecipe) {
                 { Text(if (model.editing) "Modifier la recette" else "Nouvelle recette") },
                 navigationIcon = { IconButton({ leave() }) { Icon(Icons.Default.Close, "Fermer") } },
                 actions = {
-                    TextButton({ model.saveDraft() }, enabled = draft.complete && !model.saving) { Text("Enregistrer") }
+                    TextButton({ model.saveDraft() }, enabled = model.canSave) { Text("Enregistrer") }
                 },
             )
         },
@@ -77,7 +68,15 @@ fun EditScreen(model: AppModel, draft: LocalRecipe) {
                     FilterChip(c == draft.category, { model.updateDraft(draft.copy(category = c)) }, { Text(c) })
                 }
             }
-            Text("Écrivez la recette, ajoutez des photos de la fiche, ou les deux.", style = MaterialTheme.typography.bodyMedium)
+            model.photos[draft.id]?.let {
+                AsyncImage(
+                    it, "Photo du plat", Modifier.fillMaxWidth().height(200.dp).clip(MaterialTheme.shapes.medium),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+            FilledTonalButton({ dishPhoto = true }, Modifier.fillMaxWidth()) {
+                Text(if (draft.id in model.photos) "Changer la photo du plat" else "Ajouter une photo du plat")
+            }
             OutlinedTextField(
                 draft.ingredients, { model.updateDraft(draft.copy(ingredients = it)) }, Modifier.fillMaxWidth(),
                 label = { Text("Ingrédients") }, minLines = 4, keyboardOptions = sentences,
@@ -86,13 +85,9 @@ fun EditScreen(model: AppModel, draft: LocalRecipe) {
                 draft.steps, { model.updateDraft(draft.copy(steps = it)) }, Modifier.fillMaxWidth(),
                 label = { Text("Préparation") }, minLines = 6, keyboardOptions = sentences,
             )
+            Text("Recette sur papier ? Prenez la fiche en photo.", style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton({
-                    val file = File(context.cacheDir, "camera/photo.jpg").apply { parentFile!!.mkdirs() }
-                    val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-                    shot = uri.toString()
-                    runCatching { camera.launch(uri) }.onFailure { model.notice = "Aucun appareil photo disponible." }
-                }, Modifier.weight(1f)) { Text("Photographier") }
+                OutlinedButton(camera, Modifier.weight(1f)) { Text("Photographier") }
                 OutlinedButton(
                     { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     Modifier.weight(1f),
@@ -113,7 +108,7 @@ fun EditScreen(model: AppModel, draft: LocalRecipe) {
                     }
                 }
             }
-            Button({ model.saveDraft() }, Modifier.fillMaxWidth(), enabled = draft.complete && !model.saving) {
+            Button({ model.saveDraft() }, Modifier.fillMaxWidth(), enabled = model.canSave) {
                 Text(if (model.saving) "Enregistrement…" else "Enregistrer la recette")
             }
         }

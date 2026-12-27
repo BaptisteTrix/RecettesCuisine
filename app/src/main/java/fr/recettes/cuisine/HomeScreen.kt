@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Clear
@@ -28,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -43,7 +45,7 @@ val LocalThumbnail = staticCompositionLocalOf<(Recipe) -> Any> { { it.thumbnailU
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(model: AppModel, state: LazyGridState) {
-    val style = LocalStyle.current
+    val layout = model.layout
     val list = model.visible
     // Revenir en haut quand on change de recherche, de filtre ou de tri (pas au retour d'une recette).
     val selection = listOf(model.query, model.category, model.favoritesOnly, model.sort)
@@ -64,7 +66,7 @@ fun HomeScreen(model: AppModel, state: LazyGridState) {
         Filters(model)
         PullToRefreshBox(false, { model.refresh(announce = true) }, Modifier.weight(1f)) {
             LazyVerticalGrid(
-                columns = if (style.layout == ListLayout.GRID) GridCells.Adaptive(150.dp) else GridCells.Adaptive(320.dp),
+                columns = if (layout == ListLayout.GRID) GridCells.Adaptive(150.dp) else GridCells.Adaptive(320.dp),
                 state = state,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
@@ -72,7 +74,7 @@ fun HomeScreen(model: AppModel, state: LazyGridState) {
                     bottom = 96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
                 ),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(if (style.layout == ListLayout.LINES) 0.dp else 12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (layout == ListLayout.LINES) 0.dp else 12.dp),
             ) {
                 (model.update as? UpdateState.Available)?.let { u ->
                     item(span = { GridItemSpan(maxLineSpan) }) {
@@ -93,7 +95,7 @@ fun HomeScreen(model: AppModel, state: LazyGridState) {
                     val favorite = r.id in model.favorites
                     val open = { model.open(r) }
                     val toggle = { model.toggleFavorite(r) }
-                    when (style.layout) {
+                    when (layout) {
                         ListLayout.GRID -> GridCard(r, model.cover(r), favorite, open, toggle)
                         ListLayout.CARDS -> RowCard(r, model.cover(r), favorite, open, toggle)
                         ListLayout.LINES -> Line(r, favorite, i > 0, open, toggle)
@@ -182,6 +184,10 @@ private fun CountAndSort(model: AppModel, count: Int) {
                     )
                 }
             }
+        }
+        IconButton({ model.toggleLayout() }) {
+            if (model.layout == ListLayout.GRID) Icon(Icons.AutoMirrored.Filled.List, "Afficher en liste")
+            else Icon(painterResource(R.drawable.ic_grid), "Afficher en grille")
         }
     }
 }

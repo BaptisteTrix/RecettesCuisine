@@ -99,6 +99,16 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
     var sort by mutableStateOf(Sort.entries.find { it.name == prefs.getString("sort", null) } ?: Sort.NAME)
         private set
 
+    /** Affichage choisi ; null tant qu'on garde celui du style. */
+    private var grid by mutableStateOf(if (prefs.contains("grid")) prefs.getBoolean("grid", false) else null)
+    val layout: ListLayout
+        get() = when {
+            grid == null -> style.layout
+            grid == true -> ListLayout.GRID
+            style.layout == ListLayout.GRID -> ListLayout.CARDS
+            else -> style.layout
+        }
+
     var query by mutableStateOf("")
     var category by mutableStateOf<String?>(null)
     var favoritesOnly by mutableStateOf(false)
@@ -167,6 +177,7 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
                     // Nom unique : la vignette en cache de l'ancienne photo n'est pas réutilisée.
                     val file = File(photoDir, "${r.id}.${System.currentTimeMillis()}.jpg")
                     saveImage(app, uri, file, 1400)
+                    local.find { it.id == r.id }?.let { store.writePdf(it, file) }
                     file
                 }
                 photos[r.id]?.delete()
@@ -181,8 +192,15 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun removePhoto(r: Recipe) {
-        photos[r.id]?.delete()
-        photos = photos - r.id
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { local.find { it.id == r.id }?.let { store.writePdf(it, null) } }
+            dropPhoto(r.id)
+        }
+    }
+
+    private fun dropPhoto(id: String) {
+        photos[id]?.delete()
+        photos = photos - id
     }
 
     fun toggleFavorite(r: Recipe) {
@@ -208,6 +226,12 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
         prefs.edit { putString("style", s.name) }
     }
 
+    fun toggleLayout() {
+        val next = layout != ListLayout.GRID
+        grid = next
+        prefs.edit { putBoolean("grid", next) }
+    }
+
     fun changeSort(s: Sort) {
         sort = s
         prefs.edit { putString("sort", s.name) }
@@ -218,7 +242,10 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
     val editCategories get() = driveRecipes.map { it.category }.distinct().sorted().ifEmpty { listOf("Autres") }
     val editing get() = local.any { it.id == draft?.id }
     val draftChanged: Boolean
-        get() = draft?.let { d -> local.find { it.id == d.id }?.let { it != d } ?: (d.title.isNotBlank() || d.hasContent) } ?: false
+        get() = draft?.let { d -> local.find { it.id == d.id }?.let { it != d } ?: (d.title.isNotBlank() || d.hasContent || d.id in photos) } ?: false
+
+    /** Un nom, et au moins un texte ou une photo. */
+    val canSave get() = draft?.let { it.title.isNotBlank() && (it.hasContent || it.id in photos) } == true && !saving
 
     fun localImage(name: String) = File(store.images, name)
 
@@ -240,6 +267,7 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun discardDraft() {
+        draft?.id?.let { id -> if (local.none { it.id == id }) dropPhoto(id) }
         draft = null
         prefs.edit { remove("draft") }
         store.clean(local, null)
@@ -262,14 +290,14 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun saveDraft() {
-        val d = draft?.takeIf { it.complete && !saving } ?: return
+        val d = draft?.takeIf { canSave } ?: return
         saving = true
         viewModelScope.launch {
             try {
                 // Une recette modifiée doit être renvoyée.
                 val saved = d.copy(day = LocalDate.now().toEpochDay(), sent = false)
                 val list = local.filter { it.id != d.id } + saved
-                withContext(Dispatchers.IO) { store.writePdf(saved); store.save(list) }
+                withContext(Dispatchers.IO) { store.writePdf(saved, photos[saved.id]); store.save(list) }
                 local = list
                 discardDraft()
                 current = saved.asRecipe()
@@ -285,7 +313,7 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
 
     fun delete(r: Recipe) {
         current = null
-        removePhoto(r)
+        dropPhoto(r.id)
         if (r.id in favorites) toggleFavorite(r)
         storeLocal(local.filter { it.id != r.id })
     }
@@ -322,7 +350,7 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
 
     /** Copie locale du fichier : téléchargée une fois, puis disponible hors connexion. */
     suspend fun fileFor(r: Recipe, progress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
-        local.find { it.id == r.id }?.let { l -> return@withContext store.pdf(l).takeIf { it.exists() } ?: store.writePdf(l) }
+        local.find { it.id == r.id }?.let { l -> return@withContext store.pdf(l).takeIf { it.exists() } ?: store.writePdf(l, photos[l.id]) }
         val dir = File(app.filesDir, "files")
         val file = File(dir, "${r.id}-${r.modified}")
         if (!file.exists()) {

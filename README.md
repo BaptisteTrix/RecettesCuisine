@@ -4,7 +4,7 @@ Application Android qui regroupe les recettes d'un ou plusieurs dossiers Google 
 
 - **Installer** : [télécharger la dernière version](https://github.com/BaptisteTrix/RecettesCuisine/releases/latest/download/NosRecettes.apk), l'ouvrir sur le téléphone, puis coller le lien du dossier Drive au premier lancement.
 - Toucher une recette ouvre le fichier d'origine (photo, PDF, Word…). Un fichier déjà ouvert reste lisible hors connexion, sauf les formats affichés par l'aperçu web de Drive (ODT).
-- Recherche, tri, filtre par dossier, favoris, cinq styles.
+- Recherche, tri, filtre par dossier, favoris, cinq styles, affichage en liste ou en grille.
 - Bouton d'actualisation pour récupérer les nouveaux fichiers du Drive.
 - Ajout d'une recette (texte et/ou photos), enregistrée en PDF puis envoyée dans le Drive par l'application Google Drive.
 - Photo du plat : la demande est copiée et Gemini s'ouvre ; l'image obtenue peut devenir la vignette de la recette.

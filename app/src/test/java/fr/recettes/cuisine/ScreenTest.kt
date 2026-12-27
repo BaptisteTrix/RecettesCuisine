@@ -133,6 +133,9 @@ class ScreenTest {
         rule.onNodeWithText("Plats").performClick()
         rule.onNodeWithText("Ingrédients").performScrollTo().performTextInput("2 poireaux")
         shot("ajout")
+        rule.onNodeWithText("Ajouter une photo du plat").performScrollTo().performClick()
+        rule.onNodeWithText("Appareil photo").assertIsDisplayed()
+        rule.onNodeWithText("Fermer").performClick()
         // Une saisie interrompue est retrouvée au redémarrage.
         assertEquals("2 poireaux", AppModel(app).draft?.ingredients)
         rule.onNodeWithText("Enregistrer").assertIsEnabled()
@@ -140,6 +143,17 @@ class ScreenTest {
         rule.onNodeWithText("Abandonner").performClick()
         assertEquals(null, AppModel(app).draft)
         // L'enregistrement en PDF et l'envoi sont testés sur l'émulateur (ViewerTest).
+    }
+
+    @Test fun affichage_en_liste_ou_en_grille() {
+        show()
+        rule.onNodeWithContentDescription("Afficher en grille").performClick()
+        shot("carnet-grille")
+        assertEquals(ListLayout.GRID, AppModel(app).layout)
+        model.changeStyle(AppStyle.MARCHE)
+        rule.onNodeWithContentDescription("Afficher en liste").performClick()
+        shot("marche-liste")
+        assertEquals(ListLayout.CARDS, AppModel(app).layout)
     }
 
     @Test fun recherche_favoris_et_ouverture() {

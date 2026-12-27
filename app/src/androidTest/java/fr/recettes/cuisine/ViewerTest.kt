@@ -44,6 +44,20 @@ class ViewerTest {
             pinch(center - far, center - far / 8f, center + far, center + far / 8f)
         }
         rule.waitUntil(5_000) { widthOf(description) == initial }
+        // Écarter deux doigts agrandit, et le point visé reste sous les doigts.
+        val before = rule.onNodeWithContentDescription(description).fetchSemanticsNode().positionInRoot
+        var middle = Offset.Zero
+        rule.onRoot().performTouchInput {
+            middle = center
+            val near = Offset(width * 0.1f, 0f)
+            pinch(center - near, center - near * 3f, center + near, center + near * 3f)
+        }
+        rule.waitUntil(5_000) { widthOf(description) > initial * 2 }
+        rule.waitForIdle()
+        val node = rule.onNodeWithContentDescription(description).fetchSemanticsNode()
+        val factor = node.size.width.toFloat() / initial
+        val moved = node.positionInRoot + (middle - before) * factor
+        assertTrue("point visé déplacé : $middle -> $moved", (moved - middle).getDistance() < 24f)
     }
 
     @Test fun ouvre_et_agrandit_un_pdf() {
@@ -75,6 +89,8 @@ class ViewerTest {
             model.addDraftPhotos(listOf(android.net.Uri.fromFile(source)))
         }
         rule.waitUntil(10_000) { model.draft!!.photos.size == 1 }
+        rule.runOnUiThread { model.setPhoto(model.draft!!.asRecipe(), android.net.Uri.fromFile(source)) }
+        rule.waitUntil(10_000) { model.photos.isNotEmpty() }
         rule.runOnUiThread { model.saveDraft() }
         rule.waitUntil(10_000) { model.current != null }
         val recipe = model.current!!
@@ -93,6 +109,7 @@ class ViewerTest {
         assertTrue(model.wasSent(recipe))
         rule.runOnUiThread { model.delete(recipe) }
         assertTrue(AppModel(app).recipes.none { it.local })
+        assertTrue(recipe.id !in AppModel(app).photos)
     }
 
     @Test fun la_photo_choisie_est_enregistree() {

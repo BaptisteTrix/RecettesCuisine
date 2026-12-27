@@ -11,18 +11,19 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
@@ -32,15 +33,21 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
@@ -56,6 +63,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Pages d'un PDF. PdfRenderer n'accepte qu'une page ouverte à la fois, d'où le verrou. */
 class PdfPages(file: File) {
@@ -125,7 +134,9 @@ fun ViewerScreen(model: AppModel, recipe: Recipe) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
-    LaunchedEffect(recipe.id, attempt) {
+    // Le PDF d'une recette locale contient la photo du plat : le rouvrir quand elle change.
+    val cover = if (recipe.local) model.photos[recipe.id] else null
+    LaunchedEffect(recipe.id, attempt, cover) {
         document = Document.Loading(0f)
         document = if (recipe.downloadUrl == null) Document.Web else try {
             openDocument(model.fileFor(recipe) { p -> launch { if (document is Document.Loading) document = Document.Loading(p) } })
@@ -231,61 +242,105 @@ private fun sendToDrive(context: Context, file: File): Boolean {
         .isSuccess
 }
 
-/** Pages empilées, avec pincement et double appui pour agrandir. */
+/**
+ * Pages empilées, agrandies avec deux doigts ou un double appui.
+ * Pendant le geste, l'image est seulement transformée à l'écran (fluide) ; la mise en page suit au relâchement.
+ */
 @Composable
 private fun ZoomablePages(count: Int, page: @Composable (index: Int, viewportWidth: Int) -> Unit) {
     var zoom by remember { mutableFloatStateOf(1f) }
-    val horizontal = rememberScrollState()
+    var panX by remember { mutableFloatStateOf(0f) }
+    var liveScale by remember { mutableFloatStateOf(1f) }
+    var liveOffset by remember { mutableStateOf(Offset.Zero) }
     val vertical = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    /** Agrandit en gardant sous le doigt le point visé. */
-    fun zoomTo(target: Float, focus: Offset) {
-        val old = zoom
-        zoom = target.coerceIn(1f, 5f)
-        val factor = zoom / old
-        if (factor == 1f) return
-        val dx = (horizontal.value + focus.x) * factor - focus.x
-        val firstOffset = vertical.firstVisibleItemScrollOffset
-        val first = vertical.firstVisibleItemIndex
-        val dy = (firstOffset + focus.y) * factor - focus.y
-        scope.launch {
-            withFrameNanos { } // attendre que la nouvelle largeur soit mesurée
-            horizontal.scrollTo(dx.toInt().coerceAtLeast(0))
-            vertical.scrollToItem(first, dy.toInt().coerceAtLeast(0))
-        }
-    }
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+        val viewport by rememberUpdatedState(Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()))
 
-    BoxWithConstraints(
-        Modifier.fillMaxSize()
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    do {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (event.changes.count { it.pressed } > 1) {
-                            val change = event.calculateZoom()
-                            if (change != 1f) zoomTo(zoom * change, event.calculateCentroid())
-                            event.changes.forEach { it.consume() }
-                        }
-                    } while (event.changes.any { it.pressed })
-                }
+        fun maxPan() = viewport.width * (zoom - 1f)
+
+        /** Agrandit autour de [from], que le geste amène en [to]. */
+        fun transform(change: Float, from: Offset, to: Offset) {
+            val scale = (liveScale * change).coerceIn(MIN_ZOOM / zoom, MAX_ZOOM / zoom)
+            liveOffset = to - (from - liveOffset) * (scale / liveScale)
+            liveScale = scale
+        }
+
+        /** Remplace la transformation par une vraie mise en page, sans déplacer le centre de l'écran. */
+        fun commit() {
+            if (liveScale == 1f && liveOffset == Offset.Zero) return
+            val center = Offset(viewport.width / 2, viewport.height / 2)
+            val point = (center - liveOffset) / liveScale
+            val item = vertical.layoutInfo.visibleItemsInfo.minByOrNull {
+                maxOf(it.offset - point.y, point.y - (it.offset + it.size), 0f)
             }
-            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { zoomTo(if (zoom > 1.2f) 1f else 2.5f, it) }) },
-    ) {
-        val viewportWidth = constraints.maxWidth
-        val width = maxWidth * zoom
-        val height = maxHeight
-        Box(Modifier.fillMaxSize().horizontalScroll(horizontal)) {
+            val target = (zoom * liveScale).let { if (it < 1.03f) 1f else it }
+            val factor = target / zoom
+            zoom = target
+            panX = ((panX + point.x) * factor - center.x).coerceIn(0f, maxPan())
+            if (item != null) vertical.requestScrollToItem(item.index, ((point.y - item.offset) * factor - center.y).roundToInt())
+            liveScale = 1f
+            liveOffset = Offset.Zero
+        }
+
+        Box(
+            Modifier.fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        var pinching = false
+                        var travelled = 0f
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val fingers = event.changes.count { it.pressed && it.previousPressed }
+                            if (fingers > 1) {
+                                pinching = true
+                                transform(event.calculateZoom(), event.calculateCentroid(useCurrent = false), event.calculateCentroid())
+                            } else if (fingers == 1 && !pinching && zoom > 1f) {
+                                // Le défilement vertical reste géré par la liste ; ici, seulement le côté.
+                                val dx = event.calculatePan().x
+                                travelled += abs(dx)
+                                if (travelled > viewConfiguration.touchSlop) panX = (panX - dx).coerceIn(0f, maxPan())
+                            }
+                            if (pinching) event.changes.forEach { it.consume() }
+                        } while (event.changes.any { it.pressed })
+                        if (pinching) commit()
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures(onDoubleTap = { focus ->
+                        scope.launch {
+                            val goal = (if (zoom > 1.2f) 1f else 2.5f) / zoom
+                            animate(1f, goal, animationSpec = tween(200)) { value, _ -> transform(value / liveScale, focus, focus) }
+                            commit()
+                        }
+                    })
+                }
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = liveScale
+                    scaleY = liveScale
+                    translationX = liveOffset.x
+                    translationY = liveOffset.y
+                },
+        ) {
             LazyColumn(
-                Modifier.width(width).height(height), vertical,
+                Modifier.layout { measurable, c ->
+                    val content = measurable.measure(Constraints.fixed((c.maxWidth * zoom).roundToInt(), c.maxHeight))
+                    layout(c.maxWidth, c.maxHeight) { content.place(-panX.roundToInt(), 0) }
+                },
+                vertical,
                 verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
             ) {
-                items(count) { page(it, viewportWidth) }
+                items(count) { page(it, viewport.width.roundToInt()) }
             }
         }
     }
 }
+
+private const val MIN_ZOOM = 1f
+private const val MAX_ZOOM = 6f
 
 @Composable
 private fun PdfPage(pages: PdfPages, index: Int, viewportWidth: Int) {

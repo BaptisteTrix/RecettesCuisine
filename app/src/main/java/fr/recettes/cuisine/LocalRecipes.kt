@@ -6,7 +6,9 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
+import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
@@ -31,7 +33,6 @@ data class LocalRecipe(
     val sent: Boolean = false,
 ) {
     val hasContent get() = ingredients.isNotBlank() || steps.isNotBlank() || photos.isNotEmpty()
-    val complete get() = title.isNotBlank() && hasContent
     val fileName get() = title.trim().replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]+"), "-").take(100).trim('.', ' ').ifEmpty { "Recette" } + ".pdf"
 
     fun asRecipe() = Recipe(id, fileName, category, category, "application/pdf", day)
@@ -101,11 +102,11 @@ class LocalStore(context: Context) {
     /** Le nom du fichier est celui que verra Drive. */
     fun pdf(r: LocalRecipe) = File(File(root, r.id), r.fileName)
 
-    fun writePdf(r: LocalRecipe): File {
+    fun writePdf(r: LocalRecipe, cover: File?): File {
         val file = pdf(r)
         file.parentFile!!.deleteRecursively()
         file.parentFile!!.mkdirs()
-        writeRecipePdf(r, images, file)
+        writeRecipePdf(r, images, cover, file)
         return file
     }
 
@@ -122,8 +123,8 @@ private const val PAGE_WIDTH = 595
 private const val PAGE_HEIGHT = 842
 private const val MARGIN = 48f
 
-/** Texte paginé au format A4, puis une page par photo. */
-fun writeRecipePdf(r: LocalRecipe, images: File, target: File) {
+/** Photo du plat et texte paginé au format A4, puis une page par photo. */
+fun writeRecipePdf(r: LocalRecipe, images: File, cover: File?, target: File) {
     val doc = PdfDocument()
     try {
         var number = 0
@@ -160,6 +161,12 @@ fun writeRecipePdf(r: LocalRecipe, images: File, target: File) {
         val accent = Color.rgb(0xA6, 0x3D, 0x22)
         text(r.title.trim(), 26f, true, Color.BLACK, 4f)
         text(r.category, 12f, false, Color.DKGRAY, 20f)
+        cover?.let { BitmapFactory.decodeFile(it.path) }?.let { bitmap ->
+            val scale = minOf((PAGE_WIDTH - 2 * MARGIN) / bitmap.width, 280f / bitmap.height)
+            val left = (PAGE_WIDTH - bitmap.width * scale) / 2
+            page.canvas.drawBitmap(bitmap, null, RectF(left, y, left + bitmap.width * scale, y + bitmap.height * scale), Paint(Paint.FILTER_BITMAP_FLAG))
+            y += bitmap.height * scale + 20f
+        }
         if (r.ingredients.isNotBlank()) {
             text("Ingrédients", 16f, true, accent, 6f)
             text(r.ingredients.trim(), 13f, false, Color.BLACK, 20f)
