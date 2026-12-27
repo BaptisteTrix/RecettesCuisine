@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Favorite
@@ -68,7 +69,7 @@ fun HomeScreen(model: AppModel, state: LazyGridState) {
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = 16.dp, end = 16.dp, top = 4.dp,
-                    bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                    bottom = 96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
                 ),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(if (style.layout == ListLayout.LINES) 0.dp else 12.dp),
@@ -93,11 +94,19 @@ fun HomeScreen(model: AppModel, state: LazyGridState) {
                     val open = { model.open(r) }
                     val toggle = { model.toggleFavorite(r) }
                     when (style.layout) {
-                        ListLayout.GRID -> GridCard(r, model.photos[r.id], favorite, open, toggle)
-                        ListLayout.CARDS -> RowCard(r, model.photos[r.id], favorite, open, toggle)
+                        ListLayout.GRID -> GridCard(r, model.cover(r), favorite, open, toggle)
+                        ListLayout.CARDS -> RowCard(r, model.cover(r), favorite, open, toggle)
                         ListLayout.LINES -> Line(r, favorite, i > 0, open, toggle)
                     }
                 }
+            }
+            ExtendedFloatingActionButton(
+                { model.newRecipe() }, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp),
+                containerColor = MaterialTheme.colorScheme.primary, shape = MaterialTheme.shapes.large,
+            ) {
+                Icon(Icons.Default.Add, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Ajouter")
             }
         }
     }
@@ -267,7 +276,7 @@ private fun GridCard(r: Recipe, photo: File?, favorite: Boolean, open: () -> Uni
                         style = MaterialTheme.typography.titleSmall,
                     )
                     Text(
-                        r.category, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        if (r.local) r.kindLabel else r.category, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

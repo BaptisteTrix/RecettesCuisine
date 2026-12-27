@@ -94,6 +94,17 @@ class LogicTest {
         assertEquals("%PDF", file.readText(Charsets.ISO_8859_1).take(4))
     }
 
+    @Test fun seule_une_recette_envoyee_puis_apparue_est_remplacee() {
+        val mine = LocalRecipe("local-1", "Crème brûlée", "Desserts", steps = "x", sent = true)
+        val twin = recipe("ancien", "Crème brûlée.pdf", "Desserts", 1)
+        val new = recipe("nouveau", "Crème brûlée.pdf", "Desserts", 2)
+        assertEquals(mapOf("local-1" to "nouveau"), arrivedInDrive(listOf(mine), listOf(twin), listOf(twin, new)))
+        assertTrue(arrivedInDrive(listOf(mine), listOf(twin), listOf(twin)).isEmpty())
+        assertTrue(arrivedInDrive(listOf(mine.copy(sent = false)), listOf(twin), listOf(twin, new)).isEmpty())
+        assertEquals("Porc - ananas.pdf", mine.copy(title = " Porc /: ananas? ".replace("/: ", "- ").trim(' ', '?')).fileName)
+        assertEquals("a-b.pdf", mine.copy(title = "a/b").fileName)
+    }
+
     @Test fun annonce_les_nouveaux_fichiers() {
         assertEquals("Aucune nouvelle recette dans le Drive.", newFilesMessage(all, all.drop(1)))
         assertEquals("Nouvelle recette ajoutée : Zeste", newFilesMessage(all.take(3), all))

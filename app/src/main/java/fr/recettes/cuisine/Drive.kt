@@ -7,7 +7,7 @@ import java.net.URL
 import java.text.Normalizer
 import java.time.LocalDate
 
-/** Un fichier de recette du Drive. */
+/** Un fichier de recette du Drive, ou créé dans l'application ([local]). */
 data class Recipe(
     val id: String,
     val name: String,
@@ -24,8 +24,12 @@ data class Recipe(
 
     val searchText: String by lazy { normalize("$title $path") }
 
+    /** Pas encore vue dans le Drive. */
+    val local get() = id.startsWith(LocalRecipe.PREFIX)
+
     val kindLabel: String
         get() = when {
+            local -> "Pas encore sur le Drive"
             mime.startsWith("image/") -> "Photo"
             mime == "application/pdf" -> "PDF"
             "presentation" in mime || "powerpoint" in mime -> "Diapo"

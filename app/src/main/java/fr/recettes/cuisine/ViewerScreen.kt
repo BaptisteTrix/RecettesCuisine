@@ -1,6 +1,8 @@
 package fr.recettes.cuisine
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -41,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -108,6 +111,15 @@ fun ViewerScreen(model: AppModel, recipe: Recipe) {
     var showPhoto by remember { mutableStateOf(false) }
     if (showPhoto) PhotoDialog(model, recipe) { showPhoto = false }
 
+    var confirmDelete by remember { mutableStateOf(false) }
+    if (confirmDelete) AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text("Supprimer cette recette ?") },
+        text = { Text("Elle sera effacée de ce téléphone. Une copie déjà envoyée sur le Drive y restera.") },
+        confirmButton = { TextButton({ confirmDelete = false; model.delete(recipe) }) { Text("Supprimer") } },
+        dismissButton = { TextButton({ confirmDelete = false }) { Text("Annuler") } },
+    )
+
     // L'écran reste allumé pendant qu'on cuisine.
     DisposableEffect(Unit) {
         view.keepScreenOn = true
@@ -146,21 +158,27 @@ fun ViewerScreen(model: AppModel, recipe: Recipe) {
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Plus d'actions") }
                         DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem({ Text("Ouvrir dans Google Drive") }, {
-                                menu = false
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, recipe.viewUrl.toUri())) }
-                            })
-                            DropdownMenuItem({ Text("Partager le lien") }, {
-                                menu = false
-                                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                                    .putExtra(Intent.EXTRA_TEXT, "${recipe.title}\n${recipe.viewUrl}")
-                                context.startActivity(Intent.createChooser(send, null))
-                            })
+                            if (recipe.local) {
+                                DropdownMenuItem({ Text("Modifier") }, { menu = false; model.edit(recipe) })
+                                DropdownMenuItem({ Text("Supprimer") }, { menu = false; confirmDelete = true })
+                            } else {
+                                DropdownMenuItem({ Text("Ouvrir dans Google Drive") }, {
+                                    menu = false
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, recipe.viewUrl.toUri())) }
+                                })
+                                DropdownMenuItem({ Text("Partager le lien") }, {
+                                    menu = false
+                                    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                        .putExtra(Intent.EXTRA_TEXT, "${recipe.title}\n${recipe.viewUrl}")
+                                    context.startActivity(Intent.createChooser(send, null))
+                                })
+                            }
                         }
                     }
                 },
             )
         },
+        bottomBar = { if (recipe.local) SendBar(model, recipe) },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant), Alignment.Center) {
             when (val d = document) {
@@ -178,6 +196,39 @@ fun ViewerScreen(model: AppModel, recipe: Recipe) {
             }
         }
     }
+}
+
+/** Envoi de la recette par l'application Google Drive, avec le compte de l'utilisateur. */
+@Composable
+private fun SendBar(model: AppModel, recipe: Recipe) {
+    val context = LocalContext.current
+    val sent = model.wasSent(recipe)
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), Arrangement.spacedBy(8.dp)) {
+            Text(
+                if (sent) "Une fois l'envoi terminé, touchez ↻ sur l'accueil : la recette du Drive remplacera celle-ci."
+                else "Dans Google Drive, choisissez le dossier « ${recipe.category} », puis validez.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Button({
+                val file = model.fileToSend(recipe)
+                if (file != null && sendToDrive(context, file)) model.markSent(recipe)
+                else model.notice = "Impossible d'ouvrir Google Drive."
+            }, Modifier.fillMaxWidth()) { Text(if (sent) "Renvoyer sur le Drive" else "Envoyer sur le Drive") }
+        }
+    }
+}
+
+private fun sendToDrive(context: Context, file: File): Boolean {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    val send = Intent(Intent.ACTION_SEND).setType("application/pdf")
+        .putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_TITLE, file.name).putExtra(Intent.EXTRA_SUBJECT, file.name)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    send.clipData = ClipData.newRawUri(null, uri)
+    // Sans l'application Drive, Android propose les autres moyens de partage.
+    return runCatching { context.startActivity(Intent(send).setPackage("com.google.android.apps.docs")) }
+        .recoverCatching { context.startActivity(Intent.createChooser(send, null)) }
+        .isSuccess
 }
 
 /** Pages empilées, avec pincement et double appui pour agrandir. */

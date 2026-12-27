@@ -37,7 +37,9 @@ class MainActivity : ComponentActivity() {
                     }
                     val listState = rememberLazyGridState()
                     val recipe = model.current
+                    val draft = model.draft
                     when {
+                        draft != null -> EditScreen(model, draft)
                         recipe != null -> {
                             BackHandler { model.close() }
                             ViewerScreen(model, recipe)

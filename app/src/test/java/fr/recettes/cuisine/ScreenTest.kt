@@ -120,6 +120,28 @@ class ScreenTest {
         rule.waitUntil(5_000) { size().width == initial }
     }
 
+    @Test fun saisie_d_une_recette() {
+        rule.setContent {
+            AppTheme(model.style) {
+                val d = model.draft
+                if (d != null) EditScreen(model, d) else HomeScreen(model, rememberLazyGridState())
+            }
+        }
+        rule.onNodeWithText("Ajouter").performClick()
+        rule.onNodeWithText("Enregistrer").assertIsNotEnabled()
+        rule.onNodeWithText("Nom de la recette").performTextInput("Soupe de Mamie")
+        rule.onNodeWithText("Plats").performClick()
+        rule.onNodeWithText("Ingrédients").performScrollTo().performTextInput("2 poireaux")
+        shot("ajout")
+        // Une saisie interrompue est retrouvée au redémarrage.
+        assertEquals("2 poireaux", AppModel(app).draft?.ingredients)
+        rule.onNodeWithText("Enregistrer").assertIsEnabled()
+        rule.onNodeWithContentDescription("Fermer").performClick()
+        rule.onNodeWithText("Abandonner").performClick()
+        assertEquals(null, AppModel(app).draft)
+        // L'enregistrement en PDF et l'envoi sont testés sur l'émulateur (ViewerTest).
+    }
+
     @Test fun recherche_favoris_et_ouverture() {
         org.junit.Assume.assumeTrue(demo == null)
         show()

@@ -64,6 +64,37 @@ class ViewerTest {
         zoomCheck("Essai")
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun une_recette_ajoutee_devient_un_pdf_lisible() {
+        val source = File(app.cacheDir, "fiche.png")
+        source.outputStream().use { Bitmap.createBitmap(900, 1200, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val model = AppModel(app)
+        rule.runOnUiThread {
+            model.newRecipe()
+            model.updateDraft(model.draft!!.copy(title = "Soupe / test", steps = "Mélanger puis cuire.\n".repeat(90)))
+            model.addDraftPhotos(listOf(android.net.Uri.fromFile(source)))
+        }
+        rule.waitUntil(10_000) { model.draft!!.photos.size == 1 }
+        rule.runOnUiThread { model.saveDraft() }
+        rule.waitUntil(10_000) { model.current != null }
+        val recipe = model.current!!
+        val pages = PdfPages(model.fileToSend(recipe)!!)
+        assertTrue("texte sur plusieurs pages, puis la photo", pages.ratios.size >= 3)
+        assertEquals(0.75f, pages.ratios.last(), 0.01f)
+        val image = kotlinx.coroutines.runBlocking { pages.render(0, 595)!! }
+        val dark = (0 until 595 * 842).count { android.graphics.Color.red(image.getPixel(it % 595, it / 595)) < 100 }
+        assertTrue("la page contient du texte", dark > 500)
+        rule.setContent { AppTheme(AppStyle.CARNET) { ViewerScreen(model, recipe) } }
+        rule.waitUntilAtLeastOneExists(hasContentDescription("Page 1"), 10_000)
+        val again = AppModel(app)
+        assertTrue(again.recipes.any { it.id == recipe.id && it.name == "Soupe - test.pdf" })
+        // Le bouton ouvre Drive, ou le partage Android quand Drive est absent, puis retient l'envoi.
+        rule.onNodeWithText("Envoyer sur le Drive").performClick()
+        assertTrue(model.wasSent(recipe))
+        rule.runOnUiThread { model.delete(recipe) }
+        assertTrue(AppModel(app).recipes.none { it.local })
+    }
+
     @Test fun la_photo_choisie_est_enregistree() {
         val source = File(app.cacheDir, "source.png")
         source.outputStream().use { Bitmap.createBitmap(3000, 2000, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }

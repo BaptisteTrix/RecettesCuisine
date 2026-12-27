@@ -1,8 +1,6 @@
 package fr.recettes.cuisine
 
 import android.app.Application
-import android.graphics.Bitmap
-import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -20,6 +18,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.text.Collator
+import java.time.LocalDate
 import java.util.Locale
 
 enum class Sort(val label: String) {
@@ -82,7 +81,15 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
 
     var folders by mutableStateOf(prefs.getString("folders", "").orEmpty().split(' ').filter { it.isNotEmpty() })
         private set
-    var recipes by mutableStateOf(readLibrary())
+    private var driveRecipes by mutableStateOf(readLibrary())
+    private val store = LocalStore(app)
+    private var local by mutableStateOf(store.load())
+    val recipes by derivedStateOf { driveRecipes + local.map { it.asRecipe() } }
+
+    /** Recette en cours de saisie ; gardée sur le disque pour survivre à une fermeture. */
+    var draft by mutableStateOf(prefs.getString("draft", null)?.let { runCatching { LocalRecipe.fromJson(JSONObject(it)) }.getOrNull() })
+        private set
+    var saving by mutableStateOf(false)
         private set
     var favorites by mutableStateOf(prefs.getStringSet("favorites", emptySet()).orEmpty().toSet())
         private set
@@ -134,9 +141,11 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
         error = null
         viewModelScope.launch {
             try {
-                val list = withContext(Dispatchers.IO) { Drive.load(ids).also(::writeLibrary) }
-                if (announce) notice = newFilesMessage(recipes, list)
-                recipes = list
+                val list = withContext(Dispatchers.IO) { Drive.load(ids) }
+                if (announce) notice = newFilesMessage(driveRecipes, list)
+                replaceArrived(arrivedInDrive(local, driveRecipes, list))
+                driveRecipes = list
+                withContext(Dispatchers.IO) { writeLibrary(list) }
                 folders = ids
                 prefs.edit { putString("folders", ids.joinToString(" ")) }
                 if (category !in categories) category = null
@@ -155,16 +164,9 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val file = withContext(Dispatchers.IO) {
-                    val source = ImageDecoder.createSource(app.contentResolver, uri)
-                    val bitmap = ImageDecoder.decodeBitmap(source) { d, info, _ ->
-                        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                        val scale = 1400f / maxOf(info.size.width, info.size.height)
-                        if (scale < 1f) d.setTargetSize((info.size.width * scale).toInt().coerceAtLeast(1), (info.size.height * scale).toInt().coerceAtLeast(1))
-                    }
-                    photoDir.mkdirs()
                     // Nom unique : la vignette en cache de l'ancienne photo n'est pas réutilisée.
                     val file = File(photoDir, "${r.id}.${System.currentTimeMillis()}.jpg")
-                    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+                    saveImage(app, uri, file, 1400)
                     file
                 }
                 photos[r.id]?.delete()
@@ -211,8 +213,116 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
         prefs.edit { putString("sort", s.name) }
     }
 
+    // --- Recettes ajoutées dans l'application ---
+
+    val editCategories get() = driveRecipes.map { it.category }.distinct().sorted().ifEmpty { listOf("Autres") }
+    val editing get() = local.any { it.id == draft?.id }
+    val draftChanged: Boolean
+        get() = draft?.let { d -> local.find { it.id == d.id }?.let { it != d } ?: (d.title.isNotBlank() || d.hasContent) } ?: false
+
+    fun localImage(name: String) = File(store.images, name)
+
+    /** Vignette d'une recette locale : sa première photo. */
+    fun cover(r: Recipe): File? =
+        photos[r.id] ?: if (r.local) local.find { it.id == r.id }?.photos?.firstOrNull()?.let(::localImage) else null
+
+    fun newRecipe() = updateDraft(
+        LocalRecipe(LocalRecipe.PREFIX + System.currentTimeMillis(), category = category?.takeIf { it in editCategories } ?: editCategories.first())
+    )
+
+    fun edit(r: Recipe) {
+        local.find { it.id == r.id }?.let(::updateDraft)
+    }
+
+    fun updateDraft(d: LocalRecipe) {
+        draft = d
+        prefs.edit { putString("draft", d.toJson().toString()) }
+    }
+
+    fun discardDraft() {
+        draft = null
+        prefs.edit { remove("draft") }
+        store.clean(local, null)
+    }
+
+    fun addDraftPhotos(uris: List<Uri>) {
+        viewModelScope.launch {
+            for (uri in uris) {
+                try {
+                    val name = "${java.util.UUID.randomUUID()}.jpg"
+                    withContext(Dispatchers.IO) { saveImage(app, uri, localImage(name), 1600) }
+                    draft?.let { updateDraft(it.copy(photos = it.photos + name)) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    notice = "Impossible de lire cette image."
+                }
+            }
+        }
+    }
+
+    fun saveDraft() {
+        val d = draft?.takeIf { it.complete && !saving } ?: return
+        saving = true
+        viewModelScope.launch {
+            try {
+                // Une recette modifiée doit être renvoyée.
+                val saved = d.copy(day = LocalDate.now().toEpochDay(), sent = false)
+                val list = local.filter { it.id != d.id } + saved
+                withContext(Dispatchers.IO) { store.writePdf(saved); store.save(list) }
+                local = list
+                discardDraft()
+                current = saved.asRecipe()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notice = "Impossible d'enregistrer la recette."
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    fun delete(r: Recipe) {
+        current = null
+        removePhoto(r)
+        if (r.id in favorites) toggleFavorite(r)
+        storeLocal(local.filter { it.id != r.id })
+    }
+
+    fun wasSent(r: Recipe) = local.any { it.id == r.id && it.sent }
+
+    /** Fichier à envoyer ; la recette sera remplacée par celle du Drive quand elle y apparaîtra. */
+    fun fileToSend(r: Recipe): File? = local.find { it.id == r.id }?.let(store::pdf)
+
+    fun markSent(r: Recipe) = storeLocal(local.map { if (it.id == r.id) it.copy(sent = true) else it })
+
+    private fun storeLocal(list: List<LocalRecipe>) {
+        store.save(list)
+        local = list
+        store.clean(list, draft)
+    }
+
+    /** Transfère favori, photo et historique vers le fichier du Drive, puis retire la copie locale. */
+    private fun replaceArrived(arrived: Map<String, String>) {
+        // Ne pas retirer une recette affichée ou en cours de modification.
+        val done = arrived.filterKeys { it != current?.id && it != draft?.id }
+        if (done.isEmpty()) return
+        done.forEach { (old, new) ->
+            if (old in favorites) favorites = favorites - old + new
+            opened[old]?.let { opened = opened - old + (new to it) }
+            photos[old]?.let { file ->
+                val moved = File(photoDir, new + file.name.removePrefix(old))
+                if (file.renameTo(moved)) photos = photos - old + (new to moved)
+            }
+        }
+        prefs.edit { putStringSet("favorites", favorites) }
+        storeLocal(local.filter { it.id !in done })
+    }
+
     /** Copie locale du fichier : téléchargée une fois, puis disponible hors connexion. */
     suspend fun fileFor(r: Recipe, progress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
+        local.find { it.id == r.id }?.let { l -> return@withContext store.pdf(l).takeIf { it.exists() } ?: store.writePdf(l) }
         val dir = File(app.filesDir, "files")
         val file = File(dir, "${r.id}-${r.modified}")
         if (!file.exists()) {
