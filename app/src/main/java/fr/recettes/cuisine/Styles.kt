@@ -25,6 +25,22 @@ private val Nunito = FontFamily(Font(R.font.nunito), Font(R.font.nunito_bold, Fo
 private val Caveat = FontFamily(Font(R.font.caveat_bold, FontWeight.Bold))
 private val Playfair = FontFamily(Font(R.font.playfair_bold, FontWeight.Bold))
 private val Baloo = FontFamily(Font(R.font.baloo_bold, FontWeight.Bold))
+private val Fraunces = FontFamily(Font(R.font.fraunces_bold, FontWeight.Bold))
+private val Cormorant = FontFamily(Font(R.font.cormorant_bold, FontWeight.Bold))
+private val Grotesk = FontFamily(Font(R.font.grotesk_bold, FontWeight.Bold))
+private val DmSerif = FontFamily(Font(R.font.dmserif, FontWeight.Bold))
+private val LoraTitle = FontFamily(Font(R.font.lora_bold, FontWeight.Bold))
+private val Bricolage = FontFamily(Font(R.font.bricolage_bold, FontWeight.Bold))
+private val Merriweather = FontFamily(Font(R.font.merriweather_bold, FontWeight.Bold))
+private val EbGaramond = FontFamily(Font(R.font.ebgaramond_bold, FontWeight.Bold))
+private val Jakarta = FontFamily(Font(R.font.jakarta), Font(R.font.jakarta_bold, FontWeight.SemiBold))
+private val SourceSans = FontFamily(Font(R.font.source), Font(R.font.source_bold, FontWeight.SemiBold))
+private val Plex = FontFamily(Font(R.font.plex), Font(R.font.plex_bold, FontWeight.SemiBold))
+private val WorkSans = FontFamily(Font(R.font.work), Font(R.font.work_bold, FontWeight.SemiBold))
+private val Karla = FontFamily(Font(R.font.karla), Font(R.font.karla_bold, FontWeight.SemiBold))
+private val DmSans = FontFamily(Font(R.font.dmsans), Font(R.font.dmsans_bold, FontWeight.SemiBold))
+private val OpenSans = FontFamily(Font(R.font.opensans), Font(R.font.opensans_bold, FontWeight.SemiBold))
+private val Lato = FontFamily(Font(R.font.lato), Font(R.font.lato_bold, FontWeight.SemiBold))
 
 /** Les styles proposés : couleurs, écriture, formes et présentation de la liste. */
 enum class AppStyle(
@@ -68,7 +84,58 @@ enum class AppStyle(
         "Gourmandise", "Framboise et rondeurs", ListLayout.GRID, 28.dp, Baloo, Nunito, 32,
         light(0xFFB3265E, 0xFFFFF0F3, 0xFFFFFFFF, 0xFFFFD6E0, 0xFF43142A, 0xFF85536A, 0xFFF3BFCE),
     ),
+    FAIENCE(
+        "Faïence bleue", "Céramique méditerranéenne claire et ensoleillée", ListLayout.GRID, 16.dp, Fraunces, Jakarta, 28,
+        light(0xFF155E75, 0xFFF4F8FA, 0xFFFFFFFF, 0xFFE0F2FE, 0xFF0F172A, 0xFF334155, 0xFFBAE6FD),
+    ),
+    SAFRAN(
+        "Épices safran", "Chaleur orientale et fiches détaillées", ListLayout.CARDS, 24.dp, Cormorant, SourceSans, 34,
+        light(0xFF9A3412, 0xFFFFFBEB, 0xFFFEF3C7, 0xFFFDE68A, 0xFF1C1917, 0xFF44403C, 0xFFD97706),
+    ),
+    FONDERIE(
+        "Fonderie brute", "Métal sombre et grilles techniques", ListLayout.GRID, 0.dp, Grotesk, Plex, 28,
+        night(0xFF67E8F9, 0xFF141619, 0xFF1E2227, 0xFF1A2E35, 0xFFF1F5F9, 0xFFCBD5E1, 0xFF475569),
+        dark = true,
+    ),
+    PASTEL(
+        "Pâtisserie pastel", "Douceur sucrée et cartes arrondies", ListLayout.GRID, 28.dp, DmSerif, Nunito, 31,
+        light(0xFF6D28D9, 0xFFFAF5FF, 0xFFF3E8FF, 0xFFE9D5FF, 0xFF1E1B4B, 0xFF4C1D95, 0xFFC4B5FD),
+    ),
+    CACAO(
+        "Cacao fumé", "Chocolat noir et menus compacts", ListLayout.LINES, 12.dp, Playfair, WorkSans, 30,
+        night(0xFFFDBA74, 0xFF19110E, 0xFF261A15, 0xFF38241C, 0xFFFDF8F6, 0xFFE7D5CD, 0xFF5C4033),
+        dark = true,
+    ),
+    BIO(
+        "Marché bio", "Kraft naturel et lecture fluide", ListLayout.CARDS, 8.dp, LoraTitle, Karla, 29,
+        light(0xFF166534, 0xFFF5F2EB, 0xFFEAE4D7, 0xFFDCFCE7, 0xFF1A2E22, 0xFF374151, 0xFFA8A29E),
+    ),
+    AGRUMES(
+        "Agrumes pop", "Énergie citronnée et contrastes francs", ListLayout.LINES, 20.dp, Bricolage, DmSans, 30,
+        light(0xFF1D4ED8, 0xFFFEFCE8, 0xFFFEF9C3, 0xFFDBEAFE, 0xFF111827, 0xFF374151, 0xFFCA8A04),
+    ),
+    NORDIQUE(
+        "Nordique givré", "Glace minimaliste et aération scandinave", ListLayout.GRID, 6.dp, Merriweather, OpenSans, 27,
+        light(0xFF0F4C81, 0xFFF8FAFC, 0xFFEDF2F7, 0xFFE2E8F0, 0xFF0F172A, 0xFF334155, 0xFFCBD5E1),
+    ),
+    CAVE(
+        "Cave bordeaux", "Vin profond et accords chaleureux", ListLayout.CARDS, 18.dp, EbGaramond, Lato, 32,
+        night(0xFFFCA5A5, 0xFF1E0B10, 0xFF2D1219, 0xFF451924, 0xFFFFF1F2, 0xFFE2C2C9, 0xFF7F1D1D),
+        dark = true,
+    ),
 }
+
+private fun night(primary: Long, background: Long, card: Long, tint: Long, text: Long, muted: Long, line: Long) =
+    darkColorScheme(
+        primary = Color(primary), onPrimary = Color(background),
+        background = Color(background), onBackground = Color(text),
+        surface = Color(background), onSurface = Color(text),
+        surfaceContainerLow = Color(card), surfaceContainer = Color(card),
+        surfaceContainerHigh = Color(card), surfaceContainerHighest = Color(tint),
+        surfaceVariant = Color(tint), onSurfaceVariant = Color(muted),
+        secondaryContainer = Color(tint), onSecondaryContainer = Color(text),
+        outline = Color(muted), outlineVariant = Color(line),
+    )
 
 private fun light(primary: Long, background: Long, card: Long, tint: Long, text: Long, muted: Long, line: Long) =
     lightColorScheme(
