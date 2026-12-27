@@ -1,0 +1,272 @@
+package fr.recettes.cuisine
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.net.toUri
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.size.Precision
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/** Pages d'un PDF. PdfRenderer n'accepte qu'une page ouverte à la fois, d'où le verrou. */
+class PdfPages(file: File) {
+    private val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    private val renderer = try { PdfRenderer(descriptor) } catch (e: Exception) { descriptor.close(); throw e }
+    private val lock = Mutex()
+    private var closed = false
+    val ratios: List<Float> = List(renderer.pageCount) { i -> renderer.openPage(i).use { it.width.toFloat() / it.height } }
+
+    suspend fun render(index: Int, width: Int): Bitmap? = withContext(Dispatchers.IO) {
+        lock.withLock {
+            if (closed) return@withLock null
+            renderer.openPage(index).use { page ->
+                val bitmap = Bitmap.createBitmap(width, (width / ratios[index]).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(Color.WHITE)
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                bitmap
+            }
+        }
+    }
+
+    suspend fun close() = lock.withLock {
+        if (!closed) { closed = true; renderer.close(); descriptor.close() }
+    }
+}
+
+private sealed interface Document {
+    data class Loading(val progress: Float) : Document
+    data class Pdf(val pages: PdfPages) : Document
+    data class Picture(val file: File) : Document
+    /** Format que seul l'aperçu de Drive sait afficher. */
+    data object Web : Document
+    data class Failed(val message: String) : Document
+}
+
+private suspend fun openDocument(file: File): Document = withContext(Dispatchers.IO) {
+    val head = ByteArray(5)
+    file.inputStream().use { it.read(head) }
+    if (String(head, Charsets.ISO_8859_1) == "%PDF-") return@withContext Document.Pdf(PdfPages(file))
+    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, size)
+    if (size.outWidth > 0) Document.Picture(file) else { file.delete(); Document.Web }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ViewerScreen(model: AppModel, recipe: Recipe) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    var attempt by remember { mutableIntStateOf(0) }
+    var document by remember { mutableStateOf<Document>(Document.Loading(0f)) }
+
+    var showPhoto by remember { mutableStateOf(false) }
+    if (showPhoto) PhotoDialog(model, recipe) { showPhoto = false }
+
+    // L'écran reste allumé pendant qu'on cuisine.
+    DisposableEffect(Unit) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+    LaunchedEffect(recipe.id, attempt) {
+        document = Document.Loading(0f)
+        document = if (recipe.downloadUrl == null) Document.Web else try {
+            openDocument(model.fileFor(recipe) { p -> launch { if (document is Document.Loading) document = Document.Loading(p) } })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Document.Failed(e.message ?: "Impossible d'ouvrir ce fichier.")
+        }
+    }
+    (document as? Document.Pdf)?.let { pdf ->
+        DisposableEffect(pdf) { onDispose { CoroutineScope(Dispatchers.IO).launch { pdf.pages.close() } } }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                { Text(recipe.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { IconButton({ model.close() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
+                actions = {
+                    TextButton({ showPhoto = true }) { Text("Photo") }
+                    val favorite = recipe.id in model.favorites
+                    IconButton({ model.toggleFavorite(recipe) }) {
+                        Icon(
+                            if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            if (favorite) "Retirer des favoris" else "Ajouter aux favoris",
+                            tint = if (favorite) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                        )
+                    }
+                    var menu by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Plus d'actions") }
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem({ Text("Ouvrir dans Google Drive") }, {
+                                menu = false
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, recipe.viewUrl.toUri())) }
+                            })
+                            DropdownMenuItem({ Text("Partager le lien") }, {
+                                menu = false
+                                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                    .putExtra(Intent.EXTRA_TEXT, "${recipe.title}\n${recipe.viewUrl}")
+                                context.startActivity(Intent.createChooser(send, null))
+                            })
+                        }
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Box(Modifier.padding(padding).fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant), Alignment.Center) {
+            when (val d = document) {
+                is Document.Loading ->
+                    if (d.progress > 0f) CircularProgressIndicator({ d.progress }) else CircularProgressIndicator()
+                is Document.Pdf -> ZoomablePages(d.pages.ratios.size) { i, width -> PdfPage(d.pages, i, width) }
+                is Document.Picture -> ZoomablePages(1) { _, _ -> Picture(d.file, recipe.title) }
+                Document.Web -> DrivePreview(recipe.previewUrl)
+                is Document.Failed -> Column(
+                    Modifier.padding(32.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally,
+                ) {
+                    Text(d.message, textAlign = TextAlign.Center)
+                    Button({ attempt++ }) { Text("Réessayer") }
+                }
+            }
+        }
+    }
+}
+
+/** Pages empilées, avec pincement et double appui pour agrandir. */
+@Composable
+private fun ZoomablePages(count: Int, page: @Composable (index: Int, viewportWidth: Int) -> Unit) {
+    var zoom by remember { mutableFloatStateOf(1f) }
+    val horizontal = rememberScrollState()
+    val vertical = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+
+    /** Agrandit en gardant sous le doigt le point visé. */
+    fun zoomTo(target: Float, focus: Offset) {
+        val old = zoom
+        zoom = target.coerceIn(1f, 5f)
+        val factor = zoom / old
+        if (factor == 1f) return
+        val dx = (horizontal.value + focus.x) * factor - focus.x
+        val firstOffset = vertical.firstVisibleItemScrollOffset
+        val first = vertical.firstVisibleItemIndex
+        val dy = (firstOffset + focus.y) * factor - focus.y
+        scope.launch {
+            withFrameNanos { } // attendre que la nouvelle largeur soit mesurée
+            horizontal.scrollTo(dx.toInt().coerceAtLeast(0))
+            vertical.scrollToItem(first, dy.toInt().coerceAtLeast(0))
+        }
+    }
+
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.count { it.pressed } > 1) {
+                            val change = event.calculateZoom()
+                            if (change != 1f) zoomTo(zoom * change, event.calculateCentroid())
+                            event.changes.forEach { it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { zoomTo(if (zoom > 1.2f) 1f else 2.5f, it) }) },
+    ) {
+        val viewportWidth = constraints.maxWidth
+        val width = maxWidth * zoom
+        val height = maxHeight
+        Box(Modifier.fillMaxSize().horizontalScroll(horizontal)) {
+            LazyColumn(
+                Modifier.width(width).height(height), vertical,
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+            ) {
+                items(count) { page(it, viewportWidth) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfPage(pages: PdfPages, index: Int, viewportWidth: Int) {
+    // Rendu plus fin que l'écran pour rester net une fois agrandi, sans dépasser la mémoire.
+    val target = (viewportWidth * 2).coerceIn(1, 2200)
+    val bitmap by produceState<Bitmap?>(null, pages, index, target) { value = pages.render(index, target) }
+    Box(Modifier.fillMaxWidth().aspectRatio(pages.ratios[index]).background(androidx.compose.ui.graphics.Color.White)) {
+        bitmap?.let { Image(it.asImageBitmap(), "Page ${index + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+    }
+}
+
+@Composable
+private fun Picture(file: File, title: String) {
+    val request = ImageRequest.Builder(LocalContext.current).data(file).size(2600).precision(Precision.INEXACT).build()
+    AsyncImage(request, title, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun DrivePreview(url: String) {
+    AndroidView(
+        factory = { c ->
+            WebView(c).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.builtInZoomControls = true
+                settings.displayZoomControls = false
+                webViewClient = WebViewClient()
+                loadUrl(url)
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+        onRelease = { it.destroy() },
+    )
+}

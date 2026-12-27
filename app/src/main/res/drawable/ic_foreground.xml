@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Cocotte et vapeur -->
+    <path android:fillColor="#FFF6E6" android:pathData="M32,54h44v14a10,10 0 0 1 -10,10h-24a10,10 0 0 1 -10,-10z" />
+    <path android:fillColor="#FFF6E6" android:pathData="M24,56h6v6h-6zM78,56h6v6h-6z" />
+    <path android:fillColor="#F2B84B" android:pathData="M30,50a24,10 0 0 1 48,0zM51,36h6v5h-6z" />
+    <path android:strokeColor="#FFF6E6" android:strokeWidth="2.5" android:strokeLineCap="round"
+        android:pathData="M42,36c-3,-4 3,-6 0,-10M66,36c-3,-4 3,-6 0,-10" />
+</vector>

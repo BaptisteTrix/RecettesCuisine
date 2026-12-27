@@ -1,0 +1,4 @@
+<resources>
+    <style name="Theme.Recettes" parent="android:Theme.Material.Light.NoActionBar" />
+    <color name="icon_background">#B4472B</color>
+</resources>

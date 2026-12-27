@@ -1,0 +1,69 @@
+name: Application Android
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["app/**", "signing/**", "gradle/**", "*.kts", "gradle.properties", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+env:
+  BUILD_NUMBER: ${{ github.run_number }}
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Tests et compilation
+        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease :app:assembleDebugAndroidTest
+      - run: mv app/build/outputs/apk/release/app-release.apk NosRecettes.apk
+
+      - name: Autoriser l'émulateur
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Démarrage de l'APK sur un téléphone virtuel
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          script: |
+            ./gradlew :app:connectedDebugAndroidTest
+            adb uninstall fr.recettes.cuisine || true
+            adb install NosRecettes.apk
+            adb logcat -c
+            adb shell am start -W -n fr.recettes.cuisine/.MainActivity
+            sleep 8
+            adb exec-out screencap -p > ecran.png
+            adb logcat -d -b crash
+            adb shell pidof fr.recettes.cuisine
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ecran
+          path: |
+            ecran.png
+            app/build/reports/androidTests
+            app/build/reports/tests
+            app/build/shots
+          if-no-files-found: ignore
+
+      - name: Publier la version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.$BUILD_NUMBER" NosRecettes.apk --latest --target "$GITHUB_SHA" \
+            --title "Nos recettes 1.$BUILD_NUMBER" --notes "Téléchargez NosRecettes.apk puis ouvrez-le sur le téléphone."

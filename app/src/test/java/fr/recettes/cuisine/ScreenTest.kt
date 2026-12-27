@@ -1,0 +1,116 @@
+package fr.recettes.cuisine
+
+import android.app.Application
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.core.app.ApplicationProvider
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.annotation.DelicateCoilApi
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.RoborazziTaskType
+import kotlinx.coroutines.Dispatchers
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/**
+ * Parcours de l'interface, sans réseau.
+ * RECETTES_DEMO=<dossier contenant library.json et thumbs/> remplace les données d'exemple.
+ */
+@OptIn(DelicateCoilApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w400dp-h860dp-xhdpi", application = Application::class)
+class ScreenTest {
+    @get:Rule val rule = createComposeRule()
+    private val app: Application = ApplicationProvider.getApplicationContext()
+    private val demo = System.getenv("RECETTES_DEMO")?.let(::File)
+    private lateinit var model: AppModel
+
+    @Before fun prepare() {
+        val library = File(app.filesDir, "library.json")
+        if (demo != null) File(demo, "library.json").copyTo(library, true) else {
+            val a = JSONArray()
+            listOf("Tarte aux pommes" to "Desserts", "Bœuf bourguignon" to "Plats", "Crêpes" to "Desserts").forEachIndexed { i, (n, c) ->
+                a.put(JSONObject().put("id", "id$i").put("name", "$n.pdf").put("category", c).put("path", c).put("mime", "application/pdf").put("modified", i))
+            }
+            library.writeText(a.toString())
+        }
+        app.getSharedPreferences("recettes", 0).edit().putString("folders", "dossier").commit()
+        SingletonImageLoader.setUnsafe(ImageLoader.Builder(app).coroutineContext(Dispatchers.Unconfined).build())
+        model = AppModel(app)
+    }
+
+    private fun show(settings: Boolean = false) = rule.setContent {
+        AppTheme(model.style) {
+            CompositionLocalProvider(LocalThumbnail provides { r -> demo?.let { File(it, "thumbs/${r.id}") } ?: "" }) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    if (settings) SettingsScreen(model) else HomeScreen(model, rememberLazyGridState())
+                }
+            }
+        }
+    }
+
+    @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
+    private fun shot(name: String) {
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage("build/shots/$name.png", RoborazziOptions(taskType = RoborazziTaskType.Record))
+    }
+
+    @Test fun tous_les_styles() {
+        show()
+        model.recipes.take(3).forEach { model.toggleFavorite(it) }
+        AppStyle.entries.forEach { s ->
+            model.changeStyle(s)
+            shot("style-${s.name.lowercase()}")
+        }
+    }
+
+    @Test fun reglages() {
+        show(settings = true)
+        rule.onNodeWithText("Rechercher une mise à jour").assertIsDisplayed()
+        shot("reglages")
+        rule.onNodeWithText("Bistrot").performScrollTo().performClick()
+        assertEquals(AppStyle.BISTROT, AppModel(app).style)
+    }
+
+    @Test fun photo_avec_gemini() {
+        val r = model.recipes.first()
+        rule.setContent { AppTheme(model.style) { PhotoDialog(model, r) {} } }
+        rule.onNodeWithText("Demander à Gemini").performClick()
+        val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
+        assertEquals(geminiPrompt(r), clip.getItemAt(0).text)
+        assertEquals("gemini.google.com", org.robolectric.Shadows.shadowOf(app).nextStartedActivity.data?.host)
+    }
+
+    @Test fun recherche_favoris_et_ouverture() {
+        org.junit.Assume.assumeTrue(demo == null)
+        show()
+        rule.onNodeWithText("Chercher une recette").performTextInput("boeuf")
+        rule.onNodeWithText("1 recette").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Ajouter aux favoris").performClick()
+        rule.onNodeWithContentDescription("Effacer la recherche").performClick()
+        rule.onNodeWithText("3 recettes").assertIsDisplayed()
+        rule.onNodeWithText("Favoris").performClick()
+        rule.onNodeWithText("Tarte aux pommes").assertDoesNotExist()
+        assertEquals(setOf("id1"), AppModel(app).favorites)
+        rule.onNodeWithText("Bœuf bourguignon").performClick()
+        assertEquals("id1", model.current?.id)
+    }
+}
