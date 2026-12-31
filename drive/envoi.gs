@@ -1,8 +1,9 @@
 /**
  * Reçoit les recettes de l'application et les range dans le bon dossier du Drive.
  * À coller dans https://script.google.com puis à déployer en « Application Web »
- * (exécuter en tant que : moi ; accès : tout le monde). Le lien obtenu se colle dans les réglages de l'application.
- * Qui possède ce lien peut ajouter des PDF dans ces dossiers, mais ni lire, ni modifier, ni supprimer.
+ * (exécuter en tant que : moi ; accès : tout le monde). Le lien obtenu va dans SEND_LINK (app/build.gradle.kts).
+ * Avec ce lien et l'identifiant d'un des dossiers, on peut ajouter des PDF, mais ni lire, ni modifier, ni supprimer.
+ * Ne pas publier l'identifiant du dossier.
  */
 const DOSSIERS = ['IDENTIFIANT_DU_DOSSIER'];
 

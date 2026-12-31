@@ -56,26 +56,6 @@ private fun FolderForm(model: AppModel, action: String) {
     }
 }
 
-@Composable
-private fun SendForm(model: AppModel) {
-    var text by remember { mutableStateOf(model.sendLink) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    Text(
-        if (model.sendLink.isEmpty()) "Collez le lien d'envoi pour que les recettes ajoutées aillent directement dans le dossier de leur catégorie."
-        else "Activé : les recettes ajoutées vont directement dans le dossier de leur catégorie.",
-        style = MaterialTheme.typography.bodyMedium,
-    )
-    OutlinedTextField(
-        text, { text = it; problem = null }, Modifier.fillMaxWidth(), label = { Text("Lien d'envoi") },
-        supportingText = { Text(problem ?: "À partager uniquement avec la famille.") },
-        isError = problem != null, enabled = !model.sending, maxLines = 4,
-    )
-    Button(
-        { model.connectSending(text) { problem = it } }, Modifier.fillMaxWidth(),
-        enabled = !model.sending && text.trim() != model.sendLink,
-    ) { Text(if (model.sending) "Vérification…" else "Enregistrer le lien d'envoi") }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(model: AppModel) {
@@ -105,9 +85,6 @@ fun SettingsScreen(model: AppModel) {
                 style = MaterialTheme.typography.bodyMedium,
             )
             FolderForm(model, "Enregistrer et actualiser")
-            Spacer(Modifier.height(12.dp))
-            Text("Envoi direct", style = MaterialTheme.typography.titleLarge)
-            SendForm(model)
         }
     }
 }

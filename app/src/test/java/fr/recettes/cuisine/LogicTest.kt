@@ -178,9 +178,15 @@ class LogicTest {
         fakeService("""{"erreur":"Refusé"}""") { link, _ ->
             assertEquals("Refusé", assertThrows(IOException::class.java) { Uploader.send(link, "d", "local-1", file) }.message)
         }
-        fakeService("<html>Connexion</html>") { link, _ -> assertThrows(IOException::class.java) { Uploader.test(link) } }
-        assertEquals("https://script.google.com/macros/s/AK_f-1/exec", Uploader.findLink(" https://script.google.com/macros/s/AK_f-1/exec "))
-        assertNull(Uploader.findLink("https://script.google.com/home/projects/x/edit"))
+        fakeService("<html>Connexion</html>") { link, _ -> assertThrows(IOException::class.java) { Uploader.send(link, "d", "local-1", file) } }
+    }
+
+    /** Contre le vrai programme, avec un dossier inconnu : rien n'est créé. */
+    @Test fun le_vrai_service_refuse_un_dossier_inconnu() {
+        org.junit.Assume.assumeNotNull(System.getenv("RECETTES_LIEN"))
+        val file = java.io.File.createTempFile("essai", ".pdf").apply { writeText("%PDF-1") }
+        val e = assertThrows(IOException::class.java) { Uploader.send(BuildConfig.SEND_LINK, "inexistant", "local-1", file) }
+        assertTrue(e.message, "Google Drive a refusé" in e.message!!)
     }
 
     @Test fun un_envoi_direct_est_reconnu_par_son_identifiant() {

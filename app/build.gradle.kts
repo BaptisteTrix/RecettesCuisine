@@ -18,6 +18,8 @@ android {
         versionCode = build
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionName = "1.$build"
+        // Programme « drive/envoi.gs ». Inutilisable sans l'identifiant du dossier, qui ne doit jamais figurer dans ce dépôt public.
+        buildConfigField("String", "SEND_LINK", "\"https://script.google.com/macros/s/AKfycbzHFtLPROkFa0DZVYz8CukScGDjzB4w2FuYgUtsH9o8WpW54dr7oMu5KPHV2auejZ1tjQ/exec\"")
         buildConfigField("String", "GITHUB_REPO", "\"BaptisteTrix/RecettesCuisine\"")
     }
     signingConfigs {

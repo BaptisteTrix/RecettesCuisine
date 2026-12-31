@@ -368,36 +368,11 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
         o.keys().asSequence().associateWith { o.getString(it) }
     }.getOrDefault(emptyMap()))
 
-    /** Lien du programme d'envoi direct (voir drive/envoi.gs), vide s'il n'est pas installé. */
-    var sendLink by mutableStateOf(prefs.getString("sendLink", "")!!)
-        private set
     var sending by mutableStateOf(false)
         private set
 
-    fun canSendDirectly(r: Recipe) = sendLink.isNotEmpty() && r.category in categoryFolders
+    fun canSendDirectly(r: Recipe) = r.category in categoryFolders
     fun isInDrive(r: Recipe) = local.any { it.id == r.id && it.driveId.isNotEmpty() }
-
-    /** Vérifie puis enregistre le lien d'envoi ; un texte vide le retire. */
-    fun connectSending(text: String, onError: (String?) -> Unit) {
-        val link = if (text.isBlank()) "" else Uploader.findLink(text) ?: return onError("Ce n'est pas un lien d'envoi. Il commence par https://script.google.com/macros/s/ et finit par /exec.")
-        if (sending) return
-        sending = true
-        viewModelScope.launch {
-            try {
-                if (link.isNotEmpty()) withContext(Dispatchers.IO) { Uploader.test(link) }
-                sendLink = link
-                prefs.edit { putString("sendLink", link) }
-                onError(null)
-                notice = if (link.isEmpty()) "Envoi direct désactivé." else "Envoi direct activé."
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                onError(e.message)
-            } finally {
-                sending = false
-            }
-        }
-    }
 
     /** Envoie la recette dans le dossier du Drive qui correspond à sa catégorie. */
     fun sendDirectly(r: Recipe) {
@@ -407,7 +382,7 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
         sending = true
         viewModelScope.launch {
             try {
-                val id = withContext(Dispatchers.IO) { Uploader.send(sendLink, folder, r.id, file) }
+                val id = withContext(Dispatchers.IO) { Uploader.send(BuildConfig.SEND_LINK, folder, r.id, file) }
                 storeLocal(local.map { if (it.id == r.id) it.copy(sent = true, driveId = id) else it })
                 notice = "Recette envoyée dans « ${r.category} »."
                 refresh()
