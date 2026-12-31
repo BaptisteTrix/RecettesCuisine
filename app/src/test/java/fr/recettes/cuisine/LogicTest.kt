@@ -125,6 +125,16 @@ class LogicTest {
         assertTrue(LocalRecipe("a", photos = listOf("p")).hasContent)
     }
 
+    @Test fun trouve_la_vraie_derniere_version() {
+        org.junit.Assume.assumeNotNull(System.getenv("RECETTES_LIEN"))
+        val update = Updater.check(current = 1)!!
+        println("Dernière version : $update")
+        val c = Drive.open(update.apkUrl)
+        assertTrue(c.contentLengthLong > 1_000_000)
+        c.disconnect()
+        assertNull(Updater.check(current = update.build))
+    }
+
     @Test fun annonce_les_nouveaux_fichiers() {
         assertEquals("Aucune nouvelle recette dans le Drive.", newFilesMessage(all, all.drop(1)))
         assertEquals("Nouvelle recette ajoutée : Zeste", newFilesMessage(all.take(3), all))
@@ -132,8 +142,10 @@ class LogicTest {
     }
 
     @Test fun lit_la_derniere_version_github() {
-        val json = """{"tag_name":"v1.12","assets":[{"name":"a.txt","browser_download_url":"x"},{"name":"r.apk","browser_download_url":"https://g/r.apk"}]}"""
-        assertEquals(Update(12, "1.12", "https://g/r.apk"), Updater.parse(json))
-        assertNull(Updater.parse("""{"tag_name":"v1.12","assets":[]}"""))
+        assertEquals(
+            Update(12, "1.12", "https://github.com/a/b/releases/download/v1.12/NosRecettes.apk"),
+            Updater.parse("https://github.com/a/b/releases/tag/v1.12"),
+        )
+        assertNull(Updater.parse("https://github.com/a/b/releases"))
     }
 }

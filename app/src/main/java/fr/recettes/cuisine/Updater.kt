@@ -3,31 +3,43 @@ package fr.recettes.cuisine
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
-import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 
 data class Update(val build: Int, val version: String, val apkUrl: String)
 
 /** Mise à jour depuis les « Releases » du dépôt GitHub. */
 object Updater {
-    /** Renvoie la nouvelle version, ou null si l'application est à jour. */
+    /**
+     * Renvoie la nouvelle version, ou null si l'application est à jour.
+     * L'adresse « latest » redirige vers la dernière version. L'API de GitHub n'est pas utilisée : elle est limitée
+     * à 60 demandes par heure et par adresse IP, or les abonnés mobiles d'un opérateur partagent la même.
+     */
     fun check(current: Int = BuildConfig.VERSION_CODE): Update? {
-        val c = Drive.open("https://api.github.com/repos/${BuildConfig.GITHUB_REPO}/releases/latest")
-        val json = try { c.inputStream.bufferedReader().readText() } finally { c.disconnect() }
-        return parse(json)?.takeIf { it.build > current }
+        val c = URL("https://github.com/${BuildConfig.GITHUB_REPO}/releases/latest").openConnection() as HttpURLConnection
+        c.instanceFollowRedirects = false
+        c.connectTimeout = 15_000
+        c.readTimeout = 30_000
+        c.requestMethod = "HEAD"
+        val page = try {
+            c.responseCode
+            c.getHeaderField("Location")
+        } catch (e: IOException) {
+            throw IOException("Pas de connexion internet.", e)
+        } finally {
+            c.disconnect()
+        }
+        val latest = page?.let(::parse) ?: throw IOException("Vérification impossible pour le moment. Réessayez plus tard.")
+        return latest.takeIf { it.build > current }
     }
 
-    fun parse(json: String): Update? {
-        val release = JSONObject(json)
-        val version = release.getString("tag_name").removePrefix("v")
+    /** Déduit la version et le lien de l'APK de l'adresse de la page de version. */
+    fun parse(page: String): Update? {
+        val (repo, version) = Regex("^(https://github\\.com/[^/]+/[^/]+)/releases/tag/v([\\d.]+)$").find(page)?.destructured ?: return null
         val build = version.substringAfterLast('.').toIntOrNull() ?: return null
-        val assets = release.getJSONArray("assets")
-        for (i in 0 until assets.length()) {
-            val a = assets.getJSONObject(i)
-            if (a.getString("name").endsWith(".apk")) return Update(build, version, a.getString("browser_download_url"))
-        }
-        return null
+        return Update(build, version, "$repo/releases/download/v$version/NosRecettes.apk")
     }
 
     fun download(context: Context, update: Update, progress: (Float) -> Unit): File {
