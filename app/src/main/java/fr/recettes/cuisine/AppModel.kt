@@ -151,12 +151,15 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
         error = null
         viewModelScope.launch {
             try {
-                val list = withContext(Dispatchers.IO) { Drive.load(ids) }
+                val found = LinkedHashMap<String, String>()
+                val list = withContext(Dispatchers.IO) { Drive.load(ids, found) }
                 if (announce) notice = newFilesMessage(driveRecipes, list)
-                replaceArrived(arrivedInDrive(local, driveRecipes, list))
+                replaceArrived(arrivedInDrive(local, driveRecipes, list), list)
                 driveRecipes = list
                 withContext(Dispatchers.IO) { writeLibrary(list) }
                 folders = ids
+                categoryFolders = found
+                prefs.edit { putString("categoryFolders", JSONObject(found as Map<*, *>).toString()) }
                 prefs.edit { putString("folders", ids.joinToString(" ")) }
                 if (category !in categories) category = null
             } catch (e: CancellationException) {
@@ -239,7 +242,7 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
 
     // --- Recettes ajoutées dans l'application ---
 
-    val editCategories get() = driveRecipes.map { it.category }.distinct().sorted().ifEmpty { listOf("Autres") }
+    val editCategories get() = (driveRecipes.map { it.category } + categoryFolders.keys).distinct().sorted().ifEmpty { listOf("Autres") }
     val editing get() = local.any { it.id == draft?.id }
     val draftChanged: Boolean
         get() = draft?.let { d -> local.find { it.id == d.id }?.let { it != d } ?: (d.title.isNotBlank() || d.hasContent || d.photos.isNotEmpty() || d.id in photos) } ?: false
@@ -331,7 +334,7 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 // Une recette modifiée doit être renvoyée.
-                val saved = d.copy(day = LocalDate.now().toEpochDay(), sent = false)
+                val saved = d.copy(day = LocalDate.now().toEpochDay(), sent = false, driveId = "")
                 val list = local.filter { it.id != d.id } + saved
                 withContext(Dispatchers.IO) { store.writePdf(saved, photos[saved.id]); store.save(list) }
                 local = list
@@ -359,6 +362,65 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
     /** Fichier à envoyer ; la recette sera remplacée par celle du Drive quand elle y apparaîtra. */
     fun fileToSend(r: Recipe): File? = local.find { it.id == r.id }?.let(store::pdf)
 
+    /** Dossier du Drive de chaque catégorie. */
+    private var categoryFolders by mutableStateOf(runCatching {
+        val o = JSONObject(prefs.getString("categoryFolders", "{}")!!)
+        o.keys().asSequence().associateWith { o.getString(it) }
+    }.getOrDefault(emptyMap()))
+
+    /** Lien du programme d'envoi direct (voir drive/envoi.gs), vide s'il n'est pas installé. */
+    var sendLink by mutableStateOf(prefs.getString("sendLink", "")!!)
+        private set
+    var sending by mutableStateOf(false)
+        private set
+
+    fun canSendDirectly(r: Recipe) = sendLink.isNotEmpty() && r.category in categoryFolders
+    fun isInDrive(r: Recipe) = local.any { it.id == r.id && it.driveId.isNotEmpty() }
+
+    /** Vérifie puis enregistre le lien d'envoi ; un texte vide le retire. */
+    fun connectSending(text: String, onError: (String?) -> Unit) {
+        val link = if (text.isBlank()) "" else Uploader.findLink(text) ?: return onError("Ce n'est pas un lien d'envoi. Il commence par https://script.google.com/macros/s/ et finit par /exec.")
+        if (sending) return
+        sending = true
+        viewModelScope.launch {
+            try {
+                if (link.isNotEmpty()) withContext(Dispatchers.IO) { Uploader.test(link) }
+                sendLink = link
+                prefs.edit { putString("sendLink", link) }
+                onError(null)
+                notice = if (link.isEmpty()) "Envoi direct désactivé." else "Envoi direct activé."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onError(e.message)
+            } finally {
+                sending = false
+            }
+        }
+    }
+
+    /** Envoie la recette dans le dossier du Drive qui correspond à sa catégorie. */
+    fun sendDirectly(r: Recipe) {
+        val folder = categoryFolders[r.category] ?: return
+        val file = fileToSend(r) ?: return
+        if (sending) return
+        sending = true
+        viewModelScope.launch {
+            try {
+                val id = withContext(Dispatchers.IO) { Uploader.send(sendLink, folder, r.id, file) }
+                storeLocal(local.map { if (it.id == r.id) it.copy(sent = true, driveId = id) else it })
+                notice = "Recette envoyée dans « ${r.category} »."
+                refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notice = e.message ?: "L'envoi a échoué."
+            } finally {
+                sending = false
+            }
+        }
+    }
+
     fun markSent(r: Recipe) = storeLocal(local.map { if (it.id == r.id) it.copy(sent = true) else it })
 
     private fun storeLocal(list: List<LocalRecipe>) {
@@ -368,9 +430,9 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     /** Transfère favori, photo et historique vers le fichier du Drive, puis retire la copie locale. */
-    private fun replaceArrived(arrived: Map<String, String>) {
-        // Ne pas retirer une recette affichée ou en cours de modification.
-        val done = arrived.filterKeys { it != current?.id && it != draft?.id }
+    private fun replaceArrived(arrived: Map<String, String>, list: List<Recipe>) {
+        // Ne pas retirer une recette en cours de modification.
+        val done = arrived.filterKeys { it != draft?.id }
         if (done.isEmpty()) return
         done.forEach { (old, new) ->
             if (old in favorites) favorites = favorites - old + new
@@ -381,6 +443,8 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
             }
         }
         prefs.edit { putStringSet("favorites", favorites) }
+        // Si elle est affichée, montrer désormais celle du Drive.
+        done[current?.id]?.let { id -> current = list.find { it.id == id } }
         storeLocal(local.filter { it.id !in done })
     }
 

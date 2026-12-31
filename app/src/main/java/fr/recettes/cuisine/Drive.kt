@@ -86,7 +86,12 @@ object Drive {
     fun folderIds(text: String): List<String> = FOLDER_LINK.findAll(text).map { it.groupValues[1] }.distinct().toList()
 
     /** Parcourt les dossiers et sous-dossiers. Un fichier présent dans deux liens n'apparaît qu'une fois. */
-    fun load(roots: List<String>, fetch: (String) -> String = ::fetchFolder): List<Recipe> {
+    fun load(
+        roots: List<String>,
+        /** Rempli avec l'identifiant du dossier de chaque catégorie. */
+        categoryFolders: MutableMap<String, String> = HashMap(),
+        fetch: (String) -> String = ::fetchFolder,
+    ): List<Recipe> {
         val found = LinkedHashMap<String, Recipe>()
         val seen = HashSet<String>()
         fun walk(id: String, path: List<String>) {
@@ -95,6 +100,7 @@ object Drive {
             // Une page de connexion ou d'erreur ne doit pas passer pour un dossier vide.
             if ("flip-" !in html) throw IOException("Dossier Drive inaccessible. Vérifiez qu'il est partagé par lien.")
             val here = path.ifEmpty { listOf(folderTitle(html)) }
+            if (path.size <= 1) categoryFolders.getOrPut(here.first()) { id }
             for (e in parse(html)) {
                 if (e.folder) walk(e.id, path + e.name)
                 else found.getOrPut(e.id) {

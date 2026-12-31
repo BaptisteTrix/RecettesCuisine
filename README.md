@@ -6,7 +6,7 @@ Application Android qui regroupe les recettes d'un ou plusieurs dossiers Google 
 - Toucher une recette ouvre le fichier d'origine (photo, PDF, Word…). Un fichier déjà ouvert reste lisible hors connexion, sauf les formats affichés par l'aperçu web de Drive (ODT).
 - Recherche, tri, filtre par dossier, favoris, onze styles, affichage en liste ou en grille.
 - Bouton d'actualisation pour récupérer les nouveaux fichiers du Drive.
-- Ajout d'une recette (texte et/ou photos, gardées telles quelles ou converties en texte sur le téléphone), enregistrée en PDF puis envoyée dans le Drive par l'application Google Drive.
+- Ajout d'une recette (texte et/ou photos, gardées telles quelles ou converties en texte sur le téléphone), enregistrée en PDF puis envoyée dans le Drive : directement dans le dossier de sa catégorie si `drive/envoi.gs` est installé, sinon par l'application Google Drive.
 - Photo du plat : la demande est copiée et Gemini s'ouvre ; l'image obtenue peut devenir la vignette de la recette.
 - Réglages → *Rechercher une mise à jour*.
 

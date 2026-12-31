@@ -35,6 +35,8 @@ data class LocalRecipe(
     val day: Long = 0,
     /** L'envoi vers Drive a été lancé ; sa réussite se constate à l'actualisation. */
     val sent: Boolean = false,
+    /** Identifiant du fichier créé par l'envoi direct. */
+    val driveId: String = "",
 ) {
     val pdfPhotos get() = if (asText) emptyList() else photos
     val hasContent get() = ingredients.isNotBlank() || steps.isNotBlank() || pdfPhotos.isNotEmpty()
@@ -45,7 +47,7 @@ data class LocalRecipe(
     fun toJson(): JSONObject = JSONObject().put("id", id).put("title", title).put("category", category)
         .put("ingredients", ingredients).put("steps", steps).put("photos", JSONArray(photos))
         .put("asText", asText).put("read", JSONArray(read))
-        .put("day", day).put("sent", sent)
+        .put("day", day).put("sent", sent).put("driveId", driveId)
 
     companion object {
         const val PREFIX = "local-"
@@ -55,20 +57,24 @@ data class LocalRecipe(
         fun fromJson(o: JSONObject) = LocalRecipe(
             o.getString("id"), o.getString("title"), o.getString("category"), o.getString("ingredients"),
             o.getString("steps"), o.getJSONArray("photos").strings(), o.optBoolean("asText"), o.optJSONArray("read")?.strings().orEmpty(),
-            o.getLong("day"), o.getBoolean("sent"),
+            o.getLong("day"), o.getBoolean("sent"), o.optString("driveId"),
         )
     }
 }
 
 /**
  * Recettes envoyées qui viennent d'apparaître dans le Drive : identifiant local → identifiant Drive.
- * Seuls les fichiers nouveaux comptent, pour ne jamais effacer une recette à cause d'un homonyme plus ancien.
+ * L'envoi direct donne l'identifiant ; sinon le nom sert de repère. Dans ce cas, seuls les fichiers nouveaux comptent, pour ne jamais effacer une recette à cause d'un homonyme plus ancien.
  */
 fun arrivedInDrive(local: List<LocalRecipe>, before: List<Recipe>, after: List<Recipe>): Map<String, String> {
     val known = before.mapTo(HashSet()) { it.id }
     val fresh = after.filterTo(ArrayList()) { it.id !in known }
     return buildMap {
         for (l in local) {
+            if (l.driveId.isNotEmpty()) {
+                if (after.any { it.id == l.driveId }) put(l.id, l.driveId)
+                continue
+            }
             if (!l.sent) continue
             val match = fresh.find { normalize(it.title) == normalize(l.asRecipe().title) } ?: continue
             fresh.remove(match)

@@ -209,23 +209,38 @@ fun ViewerScreen(model: AppModel, recipe: Recipe) {
     }
 }
 
-/** Envoi de la recette par l'application Google Drive, avec le compte de l'utilisateur. */
+/** Envoi direct dans le dossier de la catégorie s'il est installé, sinon par l'application Google Drive. */
 @Composable
 private fun SendBar(model: AppModel, recipe: Recipe) {
     val context = LocalContext.current
     val sent = model.wasSent(recipe)
     Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), Arrangement.spacedBy(8.dp)) {
-            Text(
-                if (sent) "Une fois l'envoi terminé, touchez ↻ sur l'accueil : la recette du Drive remplacera celle-ci."
-                else "Dans Google Drive, choisissez le dossier « ${recipe.category} », puis validez.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Button({
+            val direct = model.canSendDirectly(recipe)
+            val openDrive = {
                 val file = model.fileToSend(recipe)
                 if (file != null && sendToDrive(context, file)) model.markSent(recipe)
                 else model.notice = "Impossible d'ouvrir Google Drive."
-            }, Modifier.fillMaxWidth()) { Text(if (sent) "Renvoyer sur le Drive" else "Envoyer sur le Drive") }
+            }
+            Text(
+                when {
+                    model.isInDrive(recipe) -> "Cette recette est dans le dossier « ${recipe.category} » du Drive. Elle apparaîtra dans la liste à la prochaine actualisation."
+                    direct -> "Elle sera rangée dans le dossier « ${recipe.category} » du Drive."
+                    sent -> "Une fois l'envoi terminé, touchez ↻ sur l'accueil : la recette du Drive remplacera celle-ci."
+                    else -> "Dans Google Drive, choisissez le dossier « ${recipe.category} », puis validez."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (model.isInDrive(recipe)) {
+                Button({ model.refresh() }, Modifier.fillMaxWidth(), enabled = !model.loading) { Text("Actualiser") }
+            } else if (direct) {
+                Button({ model.sendDirectly(recipe) }, Modifier.fillMaxWidth(), enabled = !model.sending) {
+                    Text(if (model.sending) "Envoi en cours…" else "Envoyer dans « ${recipe.category} »", maxLines = 1)
+                }
+                TextButton(openDrive, Modifier.fillMaxWidth(), enabled = !model.sending) { Text("Choisir un autre dossier") }
+            } else {
+                Button(openDrive, Modifier.fillMaxWidth()) { Text(if (sent) "Renvoyer sur le Drive" else "Envoyer sur le Drive") }
+            }
         }
     }
 }

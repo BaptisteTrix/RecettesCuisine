@@ -30,7 +30,11 @@ class LogicTest {
     )
 
     @Test fun parcourt_les_sous_dossiers_sans_doublon() {
-        val list = Drive.load(listOf("root", "sweet")) { pages.getValue(it) }
+        val folders = HashMap<String, String>()
+        val list = Drive.load(listOf("root", "sweet"), folders) { pages.getValue(it) }
+        assertEquals("root", folders["Racine"])
+        assertEquals("sweet", folders["Desserts"])
+        assertTrue("les sous-dossiers ne sont pas des catégories", "Archives" !in folders)
         assertEquals(listOf("f1", "f2", "f0"), list.map { it.id })
         assertEquals("Cr'me & bœuf", list[0].title)
         assertEquals("Desserts", list[1].category)
@@ -133,6 +137,58 @@ class LogicTest {
         assertTrue(c.contentLengthLong > 1_000_000)
         c.disconnect()
         assertNull(Updater.check(current = update.build))
+    }
+
+    /** Faux service d'envoi : comme Google, il répond au POST par une redirection. */
+    private fun fakeService(answer: String, use: (link: String, requests: List<String>) -> Unit) {
+        val requests = java.util.Collections.synchronizedList(ArrayList<String>())
+        java.net.ServerSocket(0).use { server ->
+            Thread {
+                runCatching {
+                    while (true) server.accept().use { s ->
+                        val input = s.getInputStream()
+                        val head = StringBuilder()
+                        while (!head.endsWith("\r\n\r\n")) head.append(input.read().toChar())
+                        val size = Regex("(?i)content-length: (\\d+)").find(head)?.groupValues?.get(1)?.toInt() ?: 0
+                        requests += head.lines().first() + "\n" + String(input.readNBytes(size))
+                        val body = answer.toByteArray()
+                        s.getOutputStream().write(
+                            if (head.startsWith("POST")) "HTTP/1.1 302 Found\r\nLocation: /reponse\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()
+                            else "HTTP/1.1 200 OK\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray() + body
+                        )
+                    }
+                }
+            }.apply { isDaemon = true }.start()
+            use("http://localhost:${server.localPort}/exec", requests)
+        }
+    }
+
+    @Test fun envoie_dans_le_dossier_demande() {
+        val file = java.io.File(java.nio.file.Files.createTempDirectory("envoi").toFile(), "Crème brûlée.pdf").apply { writeText("%PDF-1") }
+        fakeService("""{"id":"nouveau"}""") { link, requests ->
+            assertEquals("nouveau", Uploader.send(link, "dossier-desserts", "local-1", file))
+            assertEquals("GET /reponse HTTP/1.1", requests[1].lines().first())
+            val sent = org.json.JSONObject(requests[0].substringAfter("\n"))
+            assertEquals("dossier-desserts", sent.getString("dossier"))
+            assertEquals("Crème brûlée.pdf", sent.getString("nom"))
+            assertEquals("%PDF-1", String(java.util.Base64.getDecoder().decode(sent.getString("contenu"))))
+            Uploader.send(link, "dossier-desserts", "local-1", file)
+            assertEquals("un renvoi porte la même clé", sent.getString("cle"), org.json.JSONObject(requests[2].substringAfter("\n")).getString("cle"))
+        }
+        fakeService("""{"erreur":"Refusé"}""") { link, _ ->
+            assertEquals("Refusé", assertThrows(IOException::class.java) { Uploader.send(link, "d", "local-1", file) }.message)
+        }
+        fakeService("<html>Connexion</html>") { link, _ -> assertThrows(IOException::class.java) { Uploader.test(link) } }
+        assertEquals("https://script.google.com/macros/s/AK_f-1/exec", Uploader.findLink(" https://script.google.com/macros/s/AK_f-1/exec "))
+        assertNull(Uploader.findLink("https://script.google.com/home/projects/x/edit"))
+    }
+
+    @Test fun un_envoi_direct_est_reconnu_par_son_identifiant() {
+        val mine = LocalRecipe("local-1", "Flan", "Desserts", steps = "x", sent = true, driveId = "new")
+        val renamed = recipe("new", "Autre nom.pdf", "Desserts", 1)
+        assertEquals(mapOf("local-1" to "new"), arrivedInDrive(listOf(mine), listOf(renamed), listOf(renamed)))
+        assertTrue(arrivedInDrive(listOf(mine), emptyList(), listOf(recipe("autre", "Flan.pdf", "Desserts", 1))).isEmpty())
+        assertEquals(mine, LocalRecipe.fromJson(mine.toJson()))
     }
 
     @Test fun annonce_les_nouveaux_fichiers() {
