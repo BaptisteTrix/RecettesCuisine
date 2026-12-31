@@ -28,25 +28,33 @@ data class LocalRecipe(
     val steps: String = "",
     /** Noms de fichiers dans [LocalStore.images]. */
     val photos: List<String> = emptyList(),
+    /** Vrai : le texte des photos est recopié et elles ne vont pas dans le PDF. Faux : elles y vont telles quelles. */
+    val asText: Boolean = false,
+    /** Photos dont le texte a déjà été recopié. */
+    val read: List<String> = emptyList(),
     val day: Long = 0,
     /** L'envoi vers Drive a été lancé ; sa réussite se constate à l'actualisation. */
     val sent: Boolean = false,
 ) {
-    val hasContent get() = ingredients.isNotBlank() || steps.isNotBlank() || photos.isNotEmpty()
+    val pdfPhotos get() = if (asText) emptyList() else photos
+    val hasContent get() = ingredients.isNotBlank() || steps.isNotBlank() || pdfPhotos.isNotEmpty()
     val fileName get() = title.trim().replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]+"), "-").take(100).trim('.', ' ').ifEmpty { "Recette" } + ".pdf"
 
     fun asRecipe() = Recipe(id, fileName, category, category, "application/pdf", day)
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("title", title).put("category", category)
         .put("ingredients", ingredients).put("steps", steps).put("photos", JSONArray(photos))
+        .put("asText", asText).put("read", JSONArray(read))
         .put("day", day).put("sent", sent)
 
     companion object {
         const val PREFIX = "local-"
 
+        private fun JSONArray.strings() = List(length()) { getString(it) }
+
         fun fromJson(o: JSONObject) = LocalRecipe(
             o.getString("id"), o.getString("title"), o.getString("category"), o.getString("ingredients"),
-            o.getString("steps"), o.getJSONArray("photos").let { a -> List(a.length()) { a.getString(it) } },
+            o.getString("steps"), o.getJSONArray("photos").strings(), o.optBoolean("asText"), o.optJSONArray("read")?.strings().orEmpty(),
             o.getLong("day"), o.getBoolean("sent"),
         )
     }
@@ -123,61 +131,68 @@ private const val PAGE_WIDTH = 595
 private const val PAGE_HEIGHT = 842
 private const val MARGIN = 48f
 
-/** Photo du plat et texte paginé au format A4, puis une page par photo. */
+/** Photo du plat et texte paginé au format A4 (s'il y en a), puis une page par photo. */
 fun writeRecipePdf(r: LocalRecipe, images: File, cover: File?, target: File) {
     val doc = PdfDocument()
     try {
         var number = 0
         fun start(height: Int = PAGE_HEIGHT) = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, height, ++number).create())
 
-        var page = start()
-        var y = MARGIN
-        fun text(content: String, size: Float, bold: Boolean, color: Int, after: Float) {
-            val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
-                textSize = size
-                this.color = color
-                typeface = Typeface.create(Typeface.SERIF, if (bold) Typeface.BOLD else Typeface.NORMAL)
-            }
-            val width = (PAGE_WIDTH - 2 * MARGIN).toInt()
-            val layout = StaticLayout.Builder.obtain(content, 0, content.length, paint, width).setLineSpacing(0f, 1.25f).build()
-            for (line in 0 until layout.lineCount) {
-                val top = layout.getLineTop(line)
-                val height = layout.getLineBottom(line) - top
-                if (y + height > PAGE_HEIGHT - MARGIN) {
-                    doc.finishPage(page)
-                    page = start()
-                    y = MARGIN
+        fun writePages() {
+            var page = start()
+            var y = MARGIN
+            fun text(content: String, size: Float, bold: Boolean, color: Int, after: Float) {
+                val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
+                    textSize = size
+                    this.color = color
+                    typeface = Typeface.create(Typeface.SERIF, if (bold) Typeface.BOLD else Typeface.NORMAL)
                 }
-                val canvas: Canvas = page.canvas
-                canvas.save()
-                canvas.clipRect(0f, y, PAGE_WIDTH.toFloat(), y + height)
-                canvas.translate(MARGIN, y - top)
-                layout.draw(canvas)
-                canvas.restore()
-                y += height
+                val width = (PAGE_WIDTH - 2 * MARGIN).toInt()
+                val layout = StaticLayout.Builder.obtain(content, 0, content.length, paint, width).setLineSpacing(0f, 1.25f).build()
+                for (line in 0 until layout.lineCount) {
+                    val top = layout.getLineTop(line)
+                    val height = layout.getLineBottom(line) - top
+                    if (y + height > PAGE_HEIGHT - MARGIN) {
+                        doc.finishPage(page)
+                        page = start()
+                        y = MARGIN
+                    }
+                    val canvas: Canvas = page.canvas
+                    canvas.save()
+                    canvas.clipRect(0f, y, PAGE_WIDTH.toFloat(), y + height)
+                    canvas.translate(MARGIN, y - top)
+                    layout.draw(canvas)
+                    canvas.restore()
+                    y += height
+                }
+                y += after
             }
-            y += after
+            val accent = Color.rgb(0xA6, 0x3D, 0x22)
+            text(r.title.trim(), 26f, true, Color.BLACK, 4f)
+            text(r.category, 12f, false, Color.DKGRAY, 20f)
+            cover?.let { BitmapFactory.decodeFile(it.path) }?.let { bitmap ->
+                val scale = minOf((PAGE_WIDTH - 2 * MARGIN) / bitmap.width, 280f / bitmap.height)
+                val left = (PAGE_WIDTH - bitmap.width * scale) / 2
+                page.canvas.drawBitmap(bitmap, null, RectF(left, y, left + bitmap.width * scale, y + bitmap.height * scale), Paint(Paint.FILTER_BITMAP_FLAG))
+                y += bitmap.height * scale + 20f
+            }
+            if (r.ingredients.isNotBlank()) {
+                text("Ingrédients", 16f, true, accent, 6f)
+                text(r.ingredients.trim(), 13f, false, Color.BLACK, 20f)
+            }
+            if (r.steps.isNotBlank()) {
+                text("Préparation", 16f, true, accent, 6f)
+                text(r.steps.trim(), 13f, false, Color.BLACK, 0f)
+            }
+            doc.finishPage(page)
         }
-        val accent = Color.rgb(0xA6, 0x3D, 0x22)
-        text(r.title.trim(), 26f, true, Color.BLACK, 4f)
-        text(r.category, 12f, false, Color.DKGRAY, 20f)
-        cover?.let { BitmapFactory.decodeFile(it.path) }?.let { bitmap ->
-            val scale = minOf((PAGE_WIDTH - 2 * MARGIN) / bitmap.width, 280f / bitmap.height)
-            val left = (PAGE_WIDTH - bitmap.width * scale) / 2
-            page.canvas.drawBitmap(bitmap, null, RectF(left, y, left + bitmap.width * scale, y + bitmap.height * scale), Paint(Paint.FILTER_BITMAP_FLAG))
-            y += bitmap.height * scale + 20f
-        }
-        if (r.ingredients.isNotBlank()) {
-            text("Ingrédients", 16f, true, accent, 6f)
-            text(r.ingredients.trim(), 13f, false, Color.BLACK, 20f)
-        }
-        if (r.steps.isNotBlank()) {
-            text("Préparation", 16f, true, accent, 6f)
-            text(r.steps.trim(), 13f, false, Color.BLACK, 0f)
-        }
-        doc.finishPage(page)
-        for (name in r.photos) {
-            val bitmap = BitmapFactory.decodeFile(File(images, name).path) ?: continue
+        // Une photo gardée telle quelle se suffit : pas de page avec seulement le nom et le dossier.
+        if (r.ingredients.isNotBlank() || r.steps.isNotBlank() || cover != null || r.pdfPhotos.isEmpty()) writePages()
+        for (name in r.pdfPhotos) {
+            val original = BitmapFactory.decodeFile(File(images, name).path) ?: continue
+            // Le PDF stocke les pixels sans perte : une taille raisonnable suffit.
+            val scale = minOf(1f, 1600f / maxOf(original.width, original.height))
+            val bitmap = Bitmap.createScaledBitmap(original, (original.width * scale).toInt().coerceAtLeast(1), (original.height * scale).toInt().coerceAtLeast(1), true)
             val height = (PAGE_WIDTH.toFloat() * bitmap.height / bitmap.width).toInt().coerceAtLeast(1)
             val photo = start(height)
             photo.canvas.drawBitmap(bitmap, null, Rect(0, 0, PAGE_WIDTH, height), null)

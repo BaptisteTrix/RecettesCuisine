@@ -77,15 +77,20 @@ fun EditScreen(model: AppModel, draft: LocalRecipe) {
             FilledTonalButton({ dishPhoto = true }, Modifier.fillMaxWidth()) {
                 Text(if (draft.id in model.photos) "Changer la photo du plat" else "Ajouter une photo du plat")
             }
-            OutlinedTextField(
-                draft.ingredients, { model.updateDraft(draft.copy(ingredients = it)) }, Modifier.fillMaxWidth(),
-                label = { Text("Ingrédients") }, minLines = 4, keyboardOptions = sentences,
+            Text("Recette sur papier ? Prenez la fiche en photo.", style = MaterialTheme.typography.titleSmall)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf("Garder la photo" to false, "Convertir en texte" to true).forEachIndexed { i, (label, asText) ->
+                    SegmentedButton(
+                        draft.asText == asText, { model.setPhotosAsText(asText) },
+                        SegmentedButtonDefaults.itemShape(i, 2, MaterialTheme.shapes.small), icon = {},
+                    ) { Text(label, maxLines = 1) }
+                }
+            }
+            Text(
+                if (draft.asText) "Le texte de la photo est recopié dans les cases ci-dessous. Vérifiez-le et corrigez-le : seul le texte ira dans le PDF. Marche surtout avec du texte imprimé."
+                else "La photo est placée telle quelle dans le PDF.",
+                style = MaterialTheme.typography.bodyMedium,
             )
-            OutlinedTextField(
-                draft.steps, { model.updateDraft(draft.copy(steps = it)) }, Modifier.fillMaxWidth(),
-                label = { Text("Préparation") }, minLines = 6, keyboardOptions = sentences,
-            )
-            Text("Recette sur papier ? Prenez la fiche en photo.", style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(camera, Modifier.weight(1f)) { Text("Photographier") }
                 OutlinedButton(
@@ -108,6 +113,20 @@ fun EditScreen(model: AppModel, draft: LocalRecipe) {
                     }
                 }
             }
+            if (model.reading) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(Modifier.size(24.dp))
+                    Text("Lecture du texte…")
+                }
+            }
+            OutlinedTextField(
+                draft.ingredients, { model.updateDraft(draft.copy(ingredients = it)) }, Modifier.fillMaxWidth(),
+                label = { Text("Ingrédients") }, minLines = 4, keyboardOptions = sentences,
+            )
+            OutlinedTextField(
+                draft.steps, { model.updateDraft(draft.copy(steps = it)) }, Modifier.fillMaxWidth(),
+                label = { Text("Préparation") }, minLines = 6, keyboardOptions = sentences,
+            )
             Button({ model.saveDraft() }, Modifier.fillMaxWidth(), enabled = model.canSave) {
                 Text(if (model.saving) "Enregistrement…" else "Enregistrer la recette")
             }

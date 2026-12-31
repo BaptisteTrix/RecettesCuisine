@@ -242,10 +242,10 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
     val editCategories get() = driveRecipes.map { it.category }.distinct().sorted().ifEmpty { listOf("Autres") }
     val editing get() = local.any { it.id == draft?.id }
     val draftChanged: Boolean
-        get() = draft?.let { d -> local.find { it.id == d.id }?.let { it != d } ?: (d.title.isNotBlank() || d.hasContent || d.id in photos) } ?: false
+        get() = draft?.let { d -> local.find { it.id == d.id }?.let { it != d } ?: (d.title.isNotBlank() || d.hasContent || d.photos.isNotEmpty() || d.id in photos) } ?: false
 
     /** Un nom, et au moins un texte ou une photo. */
-    val canSave get() = draft?.let { it.title.isNotBlank() && (it.hasContent || it.id in photos) } == true && !saving
+    val canSave get() = draft?.let { it.title.isNotBlank() && (it.hasContent || it.id in photos) } == true && !saving && !reading
 
     fun localImage(name: String) = File(store.images, name)
 
@@ -273,19 +273,55 @@ class AppModel(private val app: Application) : AndroidViewModel(app) {
         store.clean(local, null)
     }
 
+    /** Lecture du texte d'une photo en cours. */
+    var reading by mutableStateOf(false)
+        private set
+
+    /** Choix entre photos telles quelles et texte recopié. */
+    fun setPhotosAsText(asText: Boolean) {
+        updateDraft((draft ?: return).copy(asText = asText))
+        viewModelScope.launch { readDraftPhotos() }
+    }
+
+    private suspend fun readDraftPhotos() {
+        if (reading) return
+        reading = true
+        try {
+            while (true) {
+                val d = draft?.takeIf { it.asText } ?: break
+                val name = d.photos.find { it !in d.read } ?: break
+                val lines = try {
+                    withContext(Dispatchers.IO) { readLines(app, localImage(name)) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    emptyList()
+                }
+                // La saisie a pu changer pendant la lecture.
+                val now = draft?.takeIf { it.id == d.id && it.asText && name in it.photos } ?: continue
+                if (lines.isEmpty()) notice = "Aucun texte lisible sur cette photo."
+                updateDraft(now.withPaperText(lines).copy(read = now.read + name))
+            }
+        } finally {
+            reading = false
+        }
+    }
+
     fun addDraftPhotos(uris: List<Uri>) {
+        val id = draft?.id
         viewModelScope.launch {
             for (uri in uris) {
                 try {
                     val name = "${java.util.UUID.randomUUID()}.jpg"
-                    withContext(Dispatchers.IO) { saveImage(app, uri, localImage(name), 1600) }
-                    draft?.let { updateDraft(it.copy(photos = it.photos + name)) }
+                    withContext(Dispatchers.IO) { saveImage(app, uri, localImage(name), 2400) }
+                    draft?.takeIf { it.id == id }?.let { updateDraft(it.copy(photos = it.photos + name)) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     notice = "Impossible de lire cette image."
                 }
             }
+            readDraftPhotos()
         }
     }
 

@@ -112,6 +112,46 @@ class ViewerTest {
         assertTrue(recipe.id !in AppModel(app).photos)
     }
 
+    @Test fun une_fiche_photographiee_devient_du_texte() {
+        val source = File(app.cacheDir, "fiche-texte.png")
+        val bitmap = Bitmap.createBitmap(1500, 2000, Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(bitmap).apply {
+            drawColor(android.graphics.Color.WHITE)
+            val paint = android.graphics.Paint().apply { textSize = 60f; isAntiAlias = true }
+            listOf("Tarte aux pommes", "", "Ingrédients", "4 pommes", "200 g de farine", "", "Préparation", "Éplucher les pommes.", "Cuire au four.")
+                .forEachIndexed { i, line -> drawText(line, 120f, 200f + i * 130f, paint) }
+        }
+        source.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val model = AppModel(app)
+        rule.runOnUiThread {
+            model.newRecipe()
+            model.setPhotosAsText(true)
+            model.addDraftPhotos(listOf(android.net.Uri.fromFile(source)))
+        }
+        rule.waitUntil(30_000) { model.draft!!.read.size == 1 && !model.reading }
+        val d = model.draft!!
+        assertEquals("Tarte aux pommes", d.title)
+        assertTrue(d.ingredients, "pommes" in d.ingredients && "200 g de farine" in d.ingredients)
+        assertTrue(d.steps, "plucher les pommes" in d.steps && "Cuire au four" in d.steps)
+        rule.runOnUiThread { model.saveDraft() }
+        rule.waitUntil(10_000) { model.current != null }
+        val recipe = model.current!!
+        assertEquals("le PDF ne contient que le texte", 1, PdfPages(model.fileToSend(recipe)!!).ratios.size)
+
+        // Photo gardée telle quelle : aucune page avec seulement le nom et le dossier.
+        rule.runOnUiThread {
+            model.edit(recipe)
+            model.updateDraft(model.draft!!.copy(asText = false, ingredients = "", steps = ""))
+            model.close()
+            model.saveDraft()
+        }
+        rule.waitUntil(10_000) { model.current != null }
+        val pages = PdfPages(model.fileToSend(recipe)!!).ratios
+        assertEquals(1, pages.size)
+        assertEquals(0.75f, pages.single(), 0.01f)
+        rule.runOnUiThread { model.delete(recipe) }
+    }
+
     @Test fun la_photo_choisie_est_enregistree() {
         val source = File(app.cacheDir, "source.png")
         source.outputStream().use { Bitmap.createBitmap(3000, 2000, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }

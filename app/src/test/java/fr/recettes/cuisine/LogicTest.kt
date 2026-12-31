@@ -105,6 +105,26 @@ class LogicTest {
         assertEquals("a-b.pdf", mine.copy(title = "a/b").fileName)
     }
 
+    @Test fun le_texte_d_une_fiche_est_range_dans_les_bonnes_cases() {
+        val r = LocalRecipe("local-1", asText = true).withPaperText(listOf(
+            "TARTE AUX POMMES", "Ingrédients pour 6 personnes :", "- 4 pommes", "200 g de farine", "un peu de sel",
+            "Préparation :", "Éplucher les pommes et les", "couper en lamelles.", "Cuire 30 min à 180 °C.",
+        ))
+        assertEquals("Tarte aux pommes", r.title)
+        assertEquals("Pour 6 personnes\n4 pommes\n200 g de farine\nun peu de sel", r.ingredients)
+        assertEquals("Éplucher les pommes et les couper en lamelles.\nCuire 30 min à 180 °C.", r.steps)
+
+        // Sans titres de parties, et sans écraser ce qui est déjà écrit.
+        val s = LocalRecipe("local-2", "Crêpes", steps = "Déjà écrit.").withPaperText(
+            listOf("CRÊPES", "3 oeufs", "1/2 l de lait", "1. Mélanger.", "2. Cuire."))
+        assertEquals("Crêpes", s.title)
+        assertEquals("3 oeufs\n1/2 l de lait", s.ingredients)
+        assertEquals("Déjà écrit.\n1. Mélanger.\n2. Cuire.", s.steps)
+        assertEquals(s, LocalRecipe.fromJson(s.toJson()))
+        assertTrue(!LocalRecipe("a", photos = listOf("p"), asText = true).hasContent)
+        assertTrue(LocalRecipe("a", photos = listOf("p")).hasContent)
+    }
+
     @Test fun annonce_les_nouveaux_fichiers() {
         assertEquals("Aucune nouvelle recette dans le Drive.", newFilesMessage(all, all.drop(1)))
         assertEquals("Nouvelle recette ajoutée : Zeste", newFilesMessage(all.take(3), all))
